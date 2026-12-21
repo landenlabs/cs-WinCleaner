@@ -1,4 +1,6 @@
-WinCleaner
+<img src="icon.png" alt="WinCleaner icon" width="128">
+
+# WinCleaner
 
 ### C# Windows Cleanup Tool <!-- VERSION -->v1.0.0 - <!-- DATE -->21-Dec-2026
 
@@ -26,7 +28,21 @@ Each tab scans one area and lists **cleanup groups** with checkboxes. Select a g
 | **Environment Variables** | PATH (and PSModulePath, `*PATH`) entries that are duplicated, blank, missing folders, unreachable drives, or user PATH entries already in the System PATH; variables pointing to missing folders |
 | **Store App Leftovers** | Folders in `C:\Program Files\WindowsApps` that no user has installed: old versions left after updates, removed apps, `Deleted` remnants |
 | **Startup & Services** | Run / RunOnce entries and Startup-folder shortcuts whose program is gone, leftover Task Manager startup settings, services and on-demand drivers whose file is missing |
+| **Broken Shortcuts** | `.lnk` shortcuts on your desktop, the public desktop, and any folders you add in **Settings**, whose target no longer exists. Targets on network, removable or missing drives are not listed |
 | **Disk Cleanup Status** | Status only. The same list and sizes Windows Disk Cleanup (`cleanmgr.exe`) shows, read from the handlers registered under `HKLM\...\Explorer\VolumeCaches`. Run as administrator to get the **Clean up system files** list (Windows Update Cleanup, previous installations, upgrade logs, ...). Nothing is deleted here; **Open Disk Cleanup** starts `cleanmgr` for the selected drive |
+| **Taskbar** | List only. Pinned shortcuts and Store apps, open windows, and tray icons of running programs (Windows 11), with name, type, date and path. Click a column header to sort. The date is when a pinned shortcut was created, a Store app was installed or updated, or a running program was started |
+
+Check **Show All** on the Environment Variables, Store App Leftovers and Startup & Services tabs to also list every
+variable and Path entry, installed package, startup program, service and driver. These lists are for information only.
+
+## If something goes wrong
+
+Errors open a dialog with the full trace and a **Copy to clipboard** button. Reports are also saved in
+`%LocalAppData%\WinCleaner\crashes` (the last 20). Nothing is sent anywhere.
+
+- Disk Cleanup handlers run in a separate worker process. If one crashes, the report names it, the row is marked
+  **Handler crashed** and the other handlers are still checked.
+- If WinCleaner itself is ended by a crash that can't be caught, the next start shows what the Windows event log recorded.
 
 ## Build and run
 
@@ -47,6 +63,7 @@ State is saved to `%LocalAppData%\WinCleaner\state.json`:
   **Recommended** (checked) or **Optional** (unchecked). Empty groups and admin-only groups are listed further down.
 - **Items**: how often each folder, file or entry was cleaned. Items you clean often are listed first.
 - **Exclusions**: if you uncheck an item, it stays unchecked in later scans.
+- **Settings**: the extra folders to check for broken shortcuts, and whether to check subfolders.
 
 ## Safety
 
@@ -55,7 +72,7 @@ State is saved to `%LocalAppData%\WinCleaner\state.json`:
 - Junctions and symbolic links are never followed.
 - Files that are locked or in use are skipped and reported.
 - Changes to environment variables and startup entries are saved to `.reg` backups first. Removed
-  startup shortcuts are copied there too. Each service key is exported with `reg export` before
+  startup and broken shortcuts are copied there too. Each service key is exported with `reg export` before
   `sc delete` runs, and a service is not deleted if that export fails. Click **Backups** to open the folder.
 - A Store package folder is offered only when Windows' package lists (all users, all package types,
   provisioned packages) and the AppX registry store all leave it out. If those lists can't be read,
@@ -72,9 +89,13 @@ src/WinCleaner.Core/            class library (no UI)
   Modules/EnvironmentVars/      EnvironmentModule
   Modules/StoreApps/            StoreAppsModule
   Modules/Startup/              StartupModule (startup entries, services, drivers)
+  Modules/Shortcuts/            ShortcutsModule (broken .lnk files)
+  Modules/Taskbar/              TaskbarScanner (pins, open windows, tray icons; read-only)
   Modules/DiskCleanup/          DiskCleanupScanner (asks cleanmgr's IEmptyVolumeCache handlers for sizes; never purges)
 src/WinCleaner.App/             WinForms UI: MainForm (toolbar, tabs), ModulePanel (sectioned group list + item list),
-                                DiskCleanupPanel (read-only Disk Cleanup status tab)
+                                DiskCleanupPanel (read-only Disk Cleanup status tab), TaskbarPanel (read-only sortable list),
+                                SettingsForm, AboutForm, CrashReporter and CrashDialog (error reports),
+                                DiskCleanupHost (runs the Disk Cleanup handlers in a worker process)
 ```
 
 **To add a temp location**, add a `FolderRule` to `TempRuleCatalog.CreateDefault()`.
@@ -86,7 +107,7 @@ WinCleaner is open source under the [Apache License 2.0](LICENSE).
 
 ## Privacy
 
-WinCleaner collects no data and makes no network connections. See the [privacy policy](docs/privacy.md)
+WinCleaner collects no data and makes no internet connections. See the [privacy policy](docs/privacy.md)
 ([web version](https://landenlabs.github.io/cs-WinCleaner/privacy.html)).
 
 [Top](#top)

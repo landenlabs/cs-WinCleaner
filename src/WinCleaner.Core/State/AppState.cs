@@ -55,6 +55,14 @@ public sealed class AppState
     /// <summary>A group goes into "Recent cleanups" once it has been cleaned at least this many times.</summary>
     public int RecentThreshold { get; set; } = 1;
 
+    /// <summary>Folders, besides the desktop, to check for broken shortcuts.</summary>
+    public List<string> ShortcutFolders { get; set; } = [];
+
+    public bool ShortcutSubfolders { get; set; } = true;
+
+    /// <summary>Ids of the modules whose "Show All" box is checked.</summary>
+    public HashSet<string> ShowAllModules { get; set; } = [];
+
     public Dictionary<string, GroupHistory> Groups { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public HashSet<string> ExcludedEntries { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -155,6 +163,8 @@ public sealed class AppState
             g.Entries = new Dictionary<string, EntryHistory>(g.Entries ?? [], StringComparer.OrdinalIgnoreCase);
         state.ExcludedEntries = new HashSet<string>(state.ExcludedEntries ?? [], StringComparer.OrdinalIgnoreCase);
         state.Log ??= [];
+        state.ShortcutFolders ??= [];
+        state.ShowAllModules ??= [];
         state.FilePath = path;
         return state;
     }

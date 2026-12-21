@@ -36,18 +36,25 @@ public static class DiskCleanupScanner
 {
     private const string VolumeCachesKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches";
 
-    public static Task<IReadOnlyList<DiskCleanupItem>> ScanAsync(string drive, IProgress<string>? progress, CancellationToken ct)
+    /// <summary>
+    /// Asks each handler in name order. A handler that crashes takes the process with it, so the app calls this
+    /// from a worker process and uses <paramref name="startAfter"/> to carry on past the one that crashed.
+    /// </summary>
+    /// <param name="onStart">Called with the handler name, its number and the total, before it is asked.</param>
+    public static Task ScanAsync(string drive, string? startAfter, Action<string, int, int> onStart,
+        Action<DiskCleanupItem> onItem, CancellationToken ct)
     {
         var volume = Path.GetPathRoot(drive) ?? drive;
         if (!volume.EndsWith('\\')) volume += "\\";
 
-        var tcs = new TaskCompletionSource<IReadOnlyList<DiskCleanupItem>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // cleanmgr runs its handlers on an STA thread, so do the same.
         var thread = new Thread(() =>
         {
             try
             {
-                tcs.SetResult(ScanAll(volume, progress, ct));
+                ScanAll(volume, startAfter, onStart, onItem, ct);
+                tcs.SetResult();
             }
             catch (OperationCanceledException)
             {
@@ -67,21 +74,21 @@ public static class DiskCleanupScanner
         return tcs.Task;
     }
 
-    private static List<DiskCleanupItem> ScanAll(string volume, IProgress<string>? progress, CancellationToken ct)
+    private static void ScanAll(string volume, string? startAfter, Action<string, int, int> onStart,
+        Action<DiskCleanupItem> onItem, CancellationToken ct)
     {
-        var items = new List<DiskCleanupItem>();
         using var root = Registry.LocalMachine.OpenSubKey(VolumeCachesKey);
-        if (root is null) return items;
+        if (root is null) return;
 
         var names = root.GetSubKeyNames().OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
         for (int i = 0; i < names.Length; i++)
         {
             ct.ThrowIfCancellationRequested();
-            progress?.Report($"Disk Cleanup: asking \"{names[i]}\" ({i + 1} of {names.Length})...");
-            items.Add(ScanHandler(names[i], volume, ct));
+            if (startAfter is not null && StringComparer.OrdinalIgnoreCase.Compare(names[i], startAfter) <= 0) continue;
+            onStart(names[i], i + 1, names.Length);
+            onItem(ScanHandler(names[i], volume, ct));
         }
         ct.ThrowIfCancellationRequested();
-        return items;
     }
 
     private static DiskCleanupItem ScanHandler(string keyName, string volume, CancellationToken ct)

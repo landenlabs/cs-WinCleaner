@@ -2,10 +2,11 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using WinCleaner.Core;
-using WinCleaner.Core.Modules.DiskCleanup;
 using WinCleaner.Core.Modules.EnvironmentVars;
+using WinCleaner.Core.Modules.Shortcuts;
 using WinCleaner.Core.Modules.Startup;
 using WinCleaner.Core.Modules.StoreApps;
+using WinCleaner.Core.Modules.Taskbar;
 using WinCleaner.Core.Modules.TempFiles;
 using WinCleaner.Core.State;
 using WinCleaner.Core.Util;
@@ -24,6 +25,7 @@ public sealed class MainForm : Form
     private readonly TabControl _tabs;
     private readonly List<ModulePanel> _panels = [];
     private readonly DiskCleanupPanel _diskCleanupPanel;
+    private readonly TaskbarPanel _taskbarPanel = new();
 
     private readonly ToolStripButton _scanButton;
     private readonly ToolStripButton _scanAllButton;
@@ -46,7 +48,7 @@ public sealed class MainForm : Form
         Height = 780;
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 9F);
-        Icon = SystemIcons.Application;
+        Icon = AppIcon.Value;
 
         // Toolbar
         var tools = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(6, 2, 6, 2), ImageScalingSize = new Size(20, 20) };
@@ -68,13 +70,19 @@ public sealed class MainForm : Form
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{SystemInfo.BackupDirectory}\"") { UseShellExecute = true }))
         {
             Alignment = ToolStripItemAlignment.Right,
-            ToolTipText = "Open the folder with .reg backups of environment, startup and service changes",
+            ToolTipText = "Open the folder with .reg backups of environment, startup and service changes, and removed shortcuts",
         };
         var elevate = new ToolStripButton("Restart as administrator", null, (_, _) => RestartElevated())
         {
             Alignment = ToolStripItemAlignment.Right,
             Visible = !_elevated,
             ToolTipText = "Needed for Windows temp files, system variables, Store leftovers and services",
+        };
+
+        var settings = new ToolStripButton("Settings", null, async (_, _) => await ShowSettingsAsync())
+        {
+            Alignment = ToolStripItemAlignment.Right,
+            ToolTipText = "Choose folders to check for broken shortcuts",
         };
 
         var about = new ToolStripButton("About", null, (_, _) =>
@@ -91,17 +99,18 @@ public sealed class MainForm : Form
         [
             _scanButton, _scanAllButton, new ToolStripSeparator(), _cleanButton, _cancelButton, new ToolStripSeparator(),
             selectAll, selectNone, new ToolStripSeparator(), new ToolStripLabel("Keep temp files newer than:"), _ageCombo,
-            about, elevate, backups,
+            about, settings, elevate, backups,
         ]);
-        _busyDisabled.AddRange([_scanButton, _scanAllButton, _cleanButton, selectAll, selectNone, _ageCombo, elevate]);
+        _busyDisabled.AddRange([_scanButton, _scanAllButton, _cleanButton, selectAll, selectNone, _ageCombo, elevate, settings]);
 
         // Tabs, one per module. Add new modules here.
         _tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
-        ICleanerModule[] modules = [new TempFilesModule(), new EnvironmentModule(), new StoreAppsModule(), new StartupModule()];
+        ICleanerModule[] modules = [new TempFilesModule(), new EnvironmentModule(), new StoreAppsModule(), new StartupModule(), new ShortcutsModule()];
         foreach (var module in modules)
         {
             var panel = new ModulePanel(module, _state);
             panel.SelectionChanged += (_, _) => UpdateSelectionLabel();
+            panel.ShowAllChanged += async (_, _) => await ScanAsync(panel);
             _panels.Add(panel);
             var page = new TabPage(module.Title.Replace("&", "&&")) { Padding = new Padding(4), Tag = panel };
             page.Controls.Add(panel);
@@ -115,13 +124,19 @@ public sealed class MainForm : Form
         dcPage.Controls.Add(_diskCleanupPanel);
         _tabs.TabPages.Add(dcPage);
 
+        // Read-only list of what is on the taskbar.
+        var taskbarPage = new TabPage("Taskbar") { Padding = new Padding(4), Tag = _taskbarPanel };
+        taskbarPage.Controls.Add(_taskbarPanel);
+        _tabs.TabPages.Add(taskbarPage);
+
         _tabs.SelectedIndexChanged += async (_, _) =>
         {
             UpdateSelectionLabel();
-            _cleanButton.Enabled = _cts is null && !OnDiskCleanupTab;
+            _cleanButton.Enabled = _cts is null && CurrentPanel is not null;
             if (_cts is not null) return;
             if (CurrentPanel is { HasScanned: false } p) await ScanAsync(p);
             else if (OnDiskCleanupTab && !_diskCleanupPanel.HasScanned) await ScanDiskCleanupAsync();
+            else if (OnTaskbarTab && !_taskbarPanel.HasScanned) await ScanTaskbarAsync();
         };
 
         // Status bar
@@ -149,20 +164,35 @@ public sealed class MainForm : Form
 
     private bool OnDiskCleanupTab => _tabs.SelectedTab?.Tag == _diskCleanupPanel;
 
-    private Task ScanCurrentAsync() => OnDiskCleanupTab ? ScanDiskCleanupAsync() : ScanAsync(CurrentPanel);
+    private bool OnTaskbarTab => _tabs.SelectedTab?.Tag == _taskbarPanel;
 
-    private async Task ScanDiskCleanupAsync()
+    private Task ScanCurrentAsync() =>
+        OnDiskCleanupTab ? ScanDiskCleanupAsync() : OnTaskbarTab ? ScanTaskbarAsync() : ScanAsync(CurrentPanel);
+
+    private async Task ShowSettingsAsync()
+    {
+        using (var dlg = new SettingsForm(_state))
+        {
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        }
+        SaveState();
+        var shortcuts = _panels.First(p => p.Module is ShortcutsModule);
+        shortcuts.InvalidateScan();
+        if (CurrentPanel == shortcuts) await ScanAsync(shortcuts);
+    }
+
+    private async Task ScanTaskbarAsync()
     {
         if (_cts is not null) return;
         _cts = new CancellationTokenSource();
-        SetBusy(true, "Asking Disk Cleanup handlers (Windows Update Cleanup can take a few minutes)...");
-        var sw = Stopwatch.StartNew();
+        SetBusy(true, "Reading the taskbar...");
         try
         {
             var progress = new Progress<string>(s => _statusLabel.Text = s);
-            var items = await DiskCleanupScanner.ScanAsync(_diskCleanupPanel.Drive, progress, _cts.Token);
-            _diskCleanupPanel.SetItems(items);
-            _statusLabel.Text = $"Disk Cleanup Status: {Format.Bytes(_diskCleanupPanel.ShownBytes)} on {_diskCleanupPanel.Drive} ({sw.Elapsed.TotalSeconds:0.0} s)";
+            var items = await TaskbarScanner.ScanAsync(progress, _cts.Token);
+            _taskbarPanel.SetItems(items);
+            _statusLabel.Text = $"Taskbar: {items.Count} items (" +
+                string.Join(", ", items.GroupBy(i => i.Type).Select(g => $"{g.Key}: {g.Count()}")) + ")";
         }
         catch (OperationCanceledException)
         {
@@ -171,7 +201,7 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             _statusLabel.Text = "Scan failed";
-            MessageBox.Show(this, ex.ToString(), "Scan failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            CrashReporter.Show(this, "Scan failed", ex.Message, ex.ToString());
         }
         finally
         {
@@ -182,17 +212,59 @@ public sealed class MainForm : Form
         }
     }
 
-    private CleanerContext NewContext() => new()
+    private async Task ScanDiskCleanupAsync()
+    {
+        if (_cts is not null) return;
+        _cts = new CancellationTokenSource();
+        SetBusy(true, "Asking Disk Cleanup handlers (Windows Update Cleanup can take a few minutes)...");
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var progress = new Progress<string>(s => _statusLabel.Text = s);
+            var result = await DiskCleanupHost.ScanAsync(_diskCleanupPanel.Drive, progress, _cts.Token);
+            _diskCleanupPanel.SetItems(result.Items);
+            _statusLabel.Text = $"Disk Cleanup Status: {Format.Bytes(_diskCleanupPanel.ShownBytes)} on {_diskCleanupPanel.Drive} ({sw.Elapsed.TotalSeconds:0.0} s)";
+            if (result.Crashes.Count > 0)
+            {
+                CrashReporter.Show(this, "Disk Cleanup handler crashed",
+                    $"{result.Crashes.Count} Disk Cleanup handler(s) crashed while being asked for their size. The other results are complete.",
+                    string.Join("\n\n----------------\n\n", result.Crashes));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            _statusLabel.Text = "Scan cancelled";
+        }
+        catch (Exception ex)
+        {
+            _statusLabel.Text = "Scan failed";
+            CrashReporter.Show(this, "Scan failed", ex.Message, ex.ToString());
+        }
+        finally
+        {
+            _cts.Dispose();
+            _cts = null;
+            SetBusy(false);
+            UpdateSelectionLabel();
+        }
+    }
+
+    private CleanerContext NewContext(ModulePanel panel) => new()
     {
         MinFileAge = TimeSpan.FromHours(_state.MinFileAgeHours),
         IsElevated = _elevated,
+        ShowAll = panel.ShowAll,
         BackupDirectory = SystemInfo.BackupDirectory,
+        ShortcutFolders = _state.ShortcutFolders,
+        ShortcutSubfolders = _state.ShortcutSubfolders,
     };
 
     private void SetBusy(bool busy, string? text = null)
     {
         foreach (var item in _busyDisabled) item.Enabled = !busy;
-        _cleanButton.Enabled = !busy && !OnDiskCleanupTab; // the Disk Cleanup tab is status only
+        foreach (var panel in _panels) panel.SetBusy(busy);
+        CrashReporter.SetActivity(busy && text is not null ? text : "Idle");
+        _cleanButton.Enabled = !busy && CurrentPanel is not null; // the other tabs are status only
         _cancelButton.Enabled = busy;
         _progressBar.Visible = busy;
         UseWaitCursor = busy;
@@ -208,9 +280,9 @@ public sealed class MainForm : Form
         try
         {
             var progress = new Progress<string>(s => _statusLabel.Text = s);
-            var groups = await panel.Module.ScanAsync(NewContext(), progress, _cts.Token);
+            var groups = await panel.Module.ScanAsync(NewContext(panel), progress, _cts.Token);
             panel.SetGroups(groups);
-            var found = groups.Where(g => g.Entries.Count > 0).ToList();
+            var found = groups.Where(g => g.Entries.Count > 0 && !g.InfoOnly).ToList();
             _statusLabel.Text = panel.Module.ReportsSize
                 ? $"{panel.Module.Title}: found {Format.Bytes(found.Sum(g => g.TotalBytes))} in {found.Count} groups ({sw.Elapsed.TotalSeconds:0.0} s)"
                 : $"{panel.Module.Title}: found {found.Sum(g => g.Entries.Count)} items in {found.Count} groups ({sw.Elapsed.TotalSeconds:0.0} s)";
@@ -222,7 +294,7 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             _statusLabel.Text = "Scan failed";
-            MessageBox.Show(this, ex.ToString(), "Scan failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            CrashReporter.Show(this, "Scan failed", ex.Message, ex.ToString());
         }
         finally
         {
@@ -239,6 +311,7 @@ public sealed class MainForm : Form
         {
             await ScanAsync(panel);
         }
+        await ScanTaskbarAsync();
         await ScanDiskCleanupAsync();
     }
 
@@ -266,7 +339,7 @@ public sealed class MainForm : Form
         try
         {
             var progress = new Progress<string>(s => _statusLabel.Text = s);
-            results = await panel.Module.CleanAsync(groups, NewContext(), progress, _cts.Token);
+            results = await panel.Module.CleanAsync(groups, NewContext(panel), progress, _cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -274,7 +347,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.ToString(), "Cleaning failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            CrashReporter.Show(this, "Cleaning failed", ex.Message, ex.ToString());
         }
         finally
         {
@@ -323,7 +396,9 @@ public sealed class MainForm : Form
         }
         sb.AppendLine(module.ReportsSize
             ? "Deleted files do not go to the Recycle Bin."
-            : $"A .reg backup of every change is saved in {SystemInfo.BackupDirectory}.");
+            : module is ShortcutsModule
+                ? $"A copy of each shortcut is saved in {SystemInfo.BackupDirectory}."
+                : $"A .reg backup of every change is saved in {SystemInfo.BackupDirectory}.");
 
         var icon = groups.Any(g => g.Risk == RiskLevel.High) ? MessageBoxIcon.Warning : MessageBoxIcon.Question;
         return MessageBox.Show(this, sb.ToString(), "Confirm cleanup", MessageBoxButtons.OKCancel, icon, MessageBoxDefaultButton.Button2) == DialogResult.OK;

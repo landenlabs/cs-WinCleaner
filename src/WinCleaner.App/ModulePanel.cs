@@ -19,11 +19,13 @@ public sealed class ModulePanel : UserControl
     private readonly ListView _entryList;
     private readonly Label _descriptionLabel;
     private readonly Label _headerLabel;
+    private readonly CheckBox? _showAllBox;
 
     private readonly ListViewGroup _recentSection = new("recent", "Recent cleanups");
     private readonly ListViewGroup _recommendedSection = new("recommended", "Recommended");
     private readonly ListViewGroup _optionalSection = new("optional", "Optional - review before cleaning");
     private readonly ListViewGroup _adminSection = new("admin", "Requires administrator");
+    private readonly ListViewGroup _allSection = new("all", "All items");
     private readonly ListViewGroup _emptySection = new("empty", "Nothing found");
 
     private IReadOnlyList<CleanupGroup> _groups = [];
@@ -37,9 +39,8 @@ public sealed class ModulePanel : UserControl
 
         _headerLabel = new Label
         {
-            Dock = DockStyle.Top,
+            Dock = DockStyle.Fill,
             AutoSize = false,
-            Height = 28,
             Padding = new Padding(4, 6, 4, 0),
             Text = module.Description,
             UseMnemonic = false,
@@ -62,7 +63,7 @@ public sealed class ModulePanel : UserControl
         _groupList.Columns.Add(module.ReportsSize ? "Size" : "", module.ReportsSize ? 90 : 0, HorizontalAlignment.Right);
         _groupList.Columns.Add("Last cleaned", 150);
         _groupList.Columns.Add("Status", 260);
-        _groupList.Groups.AddRange([_recentSection, _recommendedSection, _optionalSection, _adminSection, _emptySection]);
+        _groupList.Groups.AddRange([_recentSection, _recommendedSection, _optionalSection, _adminSection, _allSection, _emptySection]);
         foreach (ListViewGroup g in _groupList.Groups) g.CollapsedState = ListViewGroupCollapsedState.Expanded;
         _emptySection.CollapsedState = ListViewGroupCollapsedState.Collapsed;
 
@@ -108,7 +109,26 @@ public sealed class ModulePanel : UserControl
         split.Panel2.Controls.Add(_descriptionLabel);
 
         Controls.Add(split);
-        Controls.Add(_headerLabel);
+
+        var header = new Panel { Dock = DockStyle.Top, Height = 28 };
+        header.Controls.Add(_headerLabel);
+        if (module.SupportsShowAll)
+        {
+            _showAllBox = new CheckBox
+            {
+                Text = "Show All", AutoSize = true, Dock = DockStyle.Right, Padding = new Padding(8, 0, 8, 0),
+                Checked = state.ShowAllModules.Contains(module.Id),
+            };
+            new ToolTip().SetToolTip(_showAllBox, "Also list every item, not only the ones with a problem");
+            _showAllBox.CheckedChanged += (_, _) =>
+            {
+                if (_showAllBox.Checked) state.ShowAllModules.Add(module.Id);
+                else state.ShowAllModules.Remove(module.Id);
+                ShowAllChanged?.Invoke(this, EventArgs.Empty);
+            };
+            header.Controls.Add(_showAllBox);
+        }
+        Controls.Add(header);
 
         // Give the group list most of the room once the control has a real size.
         Load += (_, _) =>
@@ -122,8 +142,22 @@ public sealed class ModulePanel : UserControl
 
     public bool HasScanned { get; private set; }
 
+    /// <summary>Makes the next visit to this tab scan again, for example after its settings changed.</summary>
+    public void InvalidateScan() => HasScanned = false;
+
     /// <summary>Raised when the checked groups or items change.</summary>
     public event EventHandler? SelectionChanged;
+
+    /// <summary>Raised when "Show All" is checked or unchecked, so the form can scan again.</summary>
+    public event EventHandler? ShowAllChanged;
+
+    public bool ShowAll => _showAllBox?.Checked == true;
+
+    /// <summary>"Show All" starts a scan, so it is off while the app is busy.</summary>
+    public void SetBusy(bool busy)
+    {
+        if (_showAllBox is not null) _showAllBox.Enabled = !busy;
+    }
 
     public void SetGroups(IReadOnlyList<CleanupGroup> groups)
     {
@@ -178,14 +212,14 @@ public sealed class ModulePanel : UserControl
                 item.SubItems.Add(g.Category);
                 item.SubItems.Add(Module.ReportsSize ? g.TotalFiles.ToString("N0") : g.Entries.Count.ToString("N0"));
                 item.SubItems.Add(Module.ReportsSize ? Format.Bytes(g.IncludedBytes) : "");
-                item.SubItems.Add(history?.LastCleanedUtc is DateTime last
+                item.SubItems.Add(g.InfoOnly ? "" : history?.LastCleanedUtc is DateTime last
                     ? $"{last.ToLocalTime():g} ({history.TimesCleaned}x)"
                     : "Never");
                 item.SubItems.Add(StatusText(g));
 
                 item.Group = SectionFor(g);
                 item.Checked = g.Available && g.Entries.Count > 0 && _state.ResolveChecked(g);
-                if (!g.Available || g.Entries.Count == 0) item.ForeColor = SystemColors.GrayText;
+                if (!g.InfoOnly && (!g.Available || g.Entries.Count == 0)) item.ForeColor = SystemColors.GrayText;
                 else if (g.Risk == RiskLevel.High) item.ForeColor = Color.DarkRed;
 
                 _groupList.Items.Add(item);
@@ -206,6 +240,7 @@ public sealed class ModulePanel : UserControl
 
     private ListViewGroup SectionFor(CleanupGroup g)
     {
+        if (g.InfoOnly) return _allSection;
         if (g.Entries.Count == 0) return _emptySection;
         if (!g.Available) return _adminSection;
         if (_state.IsRecent(g.Id)) return _recentSection;
@@ -222,6 +257,7 @@ public sealed class ModulePanel : UserControl
                 "recommended" => "Recommended",
                 "optional" => "Optional - review before cleaning",
                 "admin" => "Requires administrator (use Restart as administrator)",
+                "all" => "All items (information only)",
                 _ => "Nothing found",
             };
             section.Header = $"{baseName} ({section.Items.Count})";
@@ -263,6 +299,7 @@ public sealed class ModulePanel : UserControl
         try
         {
             _entryList.Items.Clear();
+            _entryList.CheckBoxes = g is not { InfoOnly: true };
             if (g is null)
             {
                 _descriptionLabel.Text = "Select a group to see its items. Uncheck an item to keep it; the app remembers that choice.";
@@ -276,7 +313,7 @@ public sealed class ModulePanel : UserControl
             var ordered = g.Entries
                 .OrderByDescending(e => history?.Entries.GetValueOrDefault(e.Key)?.TimesCleaned ?? 0)
                 .ThenByDescending(e => e.Bytes)
-                .ThenBy(e => e.Display, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(e => g.InfoOnly ? "" : e.Display, StringComparer.OrdinalIgnoreCase) // full lists are already in order
                 .Take(MaxEntriesShown);
 
             foreach (var e in ordered)
@@ -333,6 +370,7 @@ public sealed class ModulePanel : UserControl
 
     private void SetAllEntries(bool check)
     {
+        if (!_entryList.CheckBoxes) return; // a Show All list
         foreach (ListViewItem item in _entryList.Items) item.Checked = check;
     }
 

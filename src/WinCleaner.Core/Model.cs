@@ -52,6 +52,9 @@ public sealed class CleanupGroup
 
     public bool RequiresAdmin { get; init; }
 
+    /// <summary>true for "Show All" lists: they show everything, good or bad, and can't be cleaned.</summary>
+    public bool InfoOnly { get; init; }
+
     /// <summary>false when the group can't be cleaned right now, for example because admin rights are needed.</summary>
     public bool Available { get; set; } = true;
 
@@ -69,6 +72,22 @@ public sealed class CleanupGroup
     public int IncludedFiles => Entries.Where(e => e.Included).Sum(e => e.FileCount);
 
     public object? Tag { get; init; }
+}
+
+/// <summary>Helpers for "Show All" lists.</summary>
+public static class InfoGroup
+{
+    public static CleanupGroup Create(string id, string name, string category, string description) => new()
+    {
+        Id = "all." + id, Name = name, Category = category, Description = description,
+        InfoOnly = true, Available = false, Notice = "Information only",
+    };
+
+    public static void AddInfo(this CleanupGroup group, string display, string detail, string? path = null) =>
+        group.Entries.Add(new CleanupEntry
+        {
+            Key = $"{group.Id}|{group.Entries.Count}", Display = display, Detail = detail, FileCount = 1, Tag = path,
+        });
 }
 
 public sealed class CleanResult
@@ -101,6 +120,14 @@ public sealed class CleanerContext
 
     public bool IsElevated { get; init; }
 
+    /// <summary>Also return <see cref="CleanupGroup.InfoOnly"/> groups that list every item, not only problems.</summary>
+    public bool ShowAll { get; init; }
+
+    /// <summary>Extra folders to check for broken shortcuts, from Settings. May hold %VARIABLES%.</summary>
+    public IReadOnlyList<string> ShortcutFolders { get; init; } = [];
+
+    public bool ShortcutSubfolders { get; init; } = true;
+
     /// <summary>Folder for backups (environment values, registry exports, shortcuts).</summary>
     public required string BackupDirectory { get; init; }
 }
@@ -116,6 +143,9 @@ public interface ICleanerModule
 
     /// <summary>false for modules where size on disk means nothing (environment variables, services).</summary>
     bool ReportsSize { get; }
+
+    /// <summary>true when the module can list every item, not only the ones to clean.</summary>
+    bool SupportsShowAll => false;
 
     Task<IReadOnlyList<CleanupGroup>> ScanAsync(CleanerContext context, IProgress<string>? progress, CancellationToken ct);
 

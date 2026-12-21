@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using Windows.ApplicationModel;
 using Windows.Management.Deployment;
 using WinCleaner.Core.Util;
 
@@ -24,6 +25,8 @@ public sealed class StoreAppsModule : ICleanerModule
     public string Description => @"Old or uninstalled Microsoft Store app packages left in C:\Program Files\WindowsApps.";
 
     public bool ReportsSize => true;
+
+    public bool SupportsShowAll => true;
 
     /// <summary>The parts of a package folder name: Name_Version_Architecture_ResourceId_PublisherId.</summary>
     public sealed record PackageFolder(string FullName, string Name, string Version, string Architecture, string ResourceId, string PublisherId)
@@ -109,85 +112,145 @@ public sealed class StoreAppsModule : ICleanerModule
     public Task<IReadOnlyList<CleanupGroup>> ScanAsync(CleanerContext context, IProgress<string>? progress, CancellationToken ct) =>
         Task.Run<IReadOnlyList<CleanupGroup>>(() =>
         {
-            var oldVersions = NewGroup("store.oldversions", "Old versions of installed apps",
-                "Earlier versions of Store apps that stay on disk after the app updates. No user account uses them.",
-                RiskLevel.Low, defaultChecked: true, context);
-            var orphans = NewGroup("store.orphans", "Packages of removed apps",
-                "Packages that no user account has installed and that are not provisioned for new accounts.",
-                RiskLevel.Medium, defaultChecked: false, context);
-            var deleted = NewGroup("store.deleted", "Packages waiting to be deleted",
-                @"Contents of WindowsApps\Deleted and DeletedAllUserPackages. Windows normally removes these itself; restart first and only clean what remains.",
-                RiskLevel.Medium, defaultChecked: false, context);
-            var groups = new List<CleanupGroup> { oldVersions, orphans, deleted };
-
-            if (!context.IsElevated)
-            {
-                foreach (var g in groups) g.Notice = "Requires administrator";
-                return groups;
-            }
-            if (!Directory.Exists(Root))
-            {
-                foreach (var g in groups) g.Notice = "WindowsApps folder not found";
-                return groups;
-            }
-
-            KnownPackages known;
-            try
-            {
-                known = LoadKnownPackages(progress);
-            }
-            catch (Exception ex)
-            {
-                // Without a reliable list of installed packages nothing can be called a leftover.
-                foreach (var g in groups)
-                {
-                    g.Available = false;
-                    g.Notice = "Could not read installed packages: " + ex.Message;
-                }
-                return groups;
-            }
-            if (known.FullNames.Count == 0)
-            {
-                foreach (var g in groups)
-                {
-                    g.Available = false;
-                    g.Notice = "Windows returned no installed packages; skipping for safety";
-                }
-                return groups;
-            }
-
-            foreach (var dir in FileWalker.Directories(new DirectoryInfo(Root)))
-            {
-                ct.ThrowIfCancellationRequested();
-                var name = dir.Name;
-
-                if (name.Equals("Deleted", StringComparison.OrdinalIgnoreCase) ||
-                    name.Equals("DeletedAllUserPackages", StringComparison.OrdinalIgnoreCase))
-                {
-                    foreach (var sub in FileWalker.Directories(dir))
-                        AddFolder(deleted, sub, "Pending delete", ct);
-                    continue;
-                }
-
-                var pkg = ParseFolderName(name);
-                if (pkg is null) continue; // not a package folder (e.g. MutableBackup, Projected)
-                if (known.FullNames.Contains(name) || known.Locations.Contains(dir.FullName)) continue;
-
-                progress?.Report($"Measuring {name}...");
-                if (known.Families.Contains(pkg.Family))
-                {
-                    // Bundle folders only hold metadata and their version can differ from the installed package; leave them.
-                    if (pkg.IsBundle) continue;
-                    AddFolder(oldVersions, dir, $"Version {pkg.Version}, {pkg.Architecture}", ct);
-                }
-                else
-                {
-                    AddFolder(orphans, dir, $"{pkg.Name} {pkg.Version}, {pkg.Architecture}", ct);
-                }
-            }
-
+            var groups = ScanLeftovers(context, progress, ct);
+            if (context.ShowAll) groups.Add(ListInstalled(context, progress, ct));
             return groups;
         }, ct);
+
+    /// <summary>"Show All": every installed package (only this user's when not elevated).</summary>
+    private static CleanupGroup ListInstalled(CleanerContext context, IProgress<string>? progress, CancellationToken ct)
+    {
+        const PackageTypes types = PackageTypes.Main | PackageTypes.Framework | PackageTypes.Resource | PackageTypes.Optional;
+        var group = InfoGroup.Create("store.installed",
+            context.IsElevated ? "All installed packages (all users)" : "All installed packages (your account)", "Microsoft Store",
+            "Every installed Store and system app package. These are in use and can't be cleaned here." +
+            (context.IsElevated ? "" : " Restart as administrator to include other accounts."));
+        try
+        {
+            var pm = new PackageManager();
+            var packages = context.IsElevated ? pm.FindPackagesWithPackageTypes(types) : pm.FindPackagesForUserWithPackageTypes("", types);
+            foreach (var p in packages)
+            {
+                ct.ThrowIfCancellationRequested();
+                AddInstalled(group, p, progress, ct);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            group.Notice = "Could not read installed packages: " + ex.Message;
+        }
+        return group;
+    }
+
+    private static void AddInstalled(CleanupGroup group, Package package, IProgress<string>? progress, CancellationToken ct)
+    {
+        var id = package.Id;
+        progress?.Report($"Measuring {id.Name}...");
+        var kind = package.IsFramework ? "framework" : package.IsResourcePackage ? "resource" : package.IsOptional ? "optional" : "app";
+        string? path = null;
+        long bytes = 0;
+        int files = 0;
+        try
+        {
+            path = package.InstalledPath;
+            FileWalker.Measure(new DirectoryInfo(path), "*", recurse: true, DateTime.MaxValue, ref bytes, ref files, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Some packages have no folder.
+        }
+        group.Entries.Add(new CleanupEntry
+        {
+            Key = "all.store|" + id.FullName,
+            Display = id.FullName,
+            Detail = $"{kind}, version {id.Version.Major}.{id.Version.Minor}.{id.Version.Build}.{id.Version.Revision}, {path ?? "no folder"}",
+            Bytes = bytes,
+            FileCount = files,
+            Tag = path,
+        });
+    }
+
+    private static List<CleanupGroup> ScanLeftovers(CleanerContext context, IProgress<string>? progress, CancellationToken ct)
+    {
+        var oldVersions = NewGroup("store.oldversions", "Old versions of installed apps",
+            "Earlier versions of Store apps that stay on disk after the app updates. No user account uses them.",
+            RiskLevel.Low, defaultChecked: true, context);
+        var orphans = NewGroup("store.orphans", "Packages of removed apps",
+            "Packages that no user account has installed and that are not provisioned for new accounts.",
+            RiskLevel.Medium, defaultChecked: false, context);
+        var deleted = NewGroup("store.deleted", "Packages waiting to be deleted",
+            @"Contents of WindowsApps\Deleted and DeletedAllUserPackages. Windows normally removes these itself; restart first and only clean what remains.",
+            RiskLevel.Medium, defaultChecked: false, context);
+        var groups = new List<CleanupGroup> { oldVersions, orphans, deleted };
+
+        if (!context.IsElevated)
+        {
+            foreach (var g in groups) g.Notice = "Requires administrator";
+            return groups;
+        }
+        if (!Directory.Exists(Root))
+        {
+            foreach (var g in groups) g.Notice = "WindowsApps folder not found";
+            return groups;
+        }
+
+        KnownPackages known;
+        try
+        {
+            known = LoadKnownPackages(progress);
+        }
+        catch (Exception ex)
+        {
+            // Without a reliable list of installed packages nothing can be called a leftover.
+            foreach (var g in groups)
+            {
+                g.Available = false;
+                g.Notice = "Could not read installed packages: " + ex.Message;
+            }
+            return groups;
+        }
+        if (known.FullNames.Count == 0)
+        {
+            foreach (var g in groups)
+            {
+                g.Available = false;
+                g.Notice = "Windows returned no installed packages; skipping for safety";
+            }
+            return groups;
+        }
+
+        foreach (var dir in FileWalker.Directories(new DirectoryInfo(Root)))
+        {
+            ct.ThrowIfCancellationRequested();
+            var name = dir.Name;
+
+            if (name.Equals("Deleted", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("DeletedAllUserPackages", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var sub in FileWalker.Directories(dir))
+                    AddFolder(deleted, sub, "Pending delete", ct);
+                continue;
+            }
+
+            var pkg = ParseFolderName(name);
+            if (pkg is null) continue; // not a package folder (e.g. MutableBackup, Projected)
+            if (known.FullNames.Contains(name) || known.Locations.Contains(dir.FullName)) continue;
+
+            progress?.Report($"Measuring {name}...");
+            if (known.Families.Contains(pkg.Family))
+            {
+                // Bundle folders only hold metadata and their version can differ from the installed package; leave them.
+                if (pkg.IsBundle) continue;
+                AddFolder(oldVersions, dir, $"Version {pkg.Version}, {pkg.Architecture}", ct);
+            }
+            else
+            {
+                AddFolder(orphans, dir, $"{pkg.Name} {pkg.Version}, {pkg.Architecture}", ct);
+            }
+        }
+
+        return groups;
+    }
 
     private static CleanupGroup NewGroup(string id, string name, string description, RiskLevel risk, bool defaultChecked, CleanerContext ctx) => new()
     {

@@ -39,6 +39,8 @@ public sealed partial class EnvironmentModule : ICleanerModule
 
     public bool ReportsSize => false;
 
+    public bool SupportsShowAll => true;
+
     private sealed record Variable(EnvScope Scope, string Name, string Value, RegistryValueKind Kind);
 
     /// <summary>Remove one segment of a list variable such as PATH.</summary>
@@ -127,8 +129,46 @@ public sealed partial class EnvironmentModule : ICleanerModule
                 groups.Add(dead);
             }
 
+            if (context.ShowAll)
+            {
+                AddAll(groups, EnvScope.User, user);
+                AddAll(groups, EnvScope.System, system);
+            }
             return groups;
         }, ct);
+
+    /// <summary>"Show All": every variable, and every Path entry in search order.</summary>
+    private static void AddAll(List<CleanupGroup> groups, EnvScope scope, List<Variable> variables)
+    {
+        string label = ScopeLabel(scope), id = label.ToLowerInvariant();
+        var all = InfoGroup.Create($"env.{id}", $"All {label} variables", $"{label} variables", $"Every saved {label} environment variable.");
+        foreach (var v in variables.OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var expanded = Environment.ExpandEnvironmentVariables(v.Value);
+            all.AddInfo($"{v.Name} = {v.Value}", IsPathList(v)
+                ? $"{v.Value.Split(';').Count(s => s.Trim().Length > 0)} entries"
+                : expanded != v.Value ? "Expands to: " + expanded : "", expanded.Trim('"'));
+        }
+        groups.Add(all);
+
+        var path = variables.FirstOrDefault(v => v.Name.Equals("Path", StringComparison.OrdinalIgnoreCase));
+        if (path is null) return;
+        var entries = InfoGroup.Create($"env.{id}.path", $"All {label} Path entries", $"{label} variables", $"Every entry in the {label} Path, in search order.");
+        var segments = path.Value.Split(';');
+        for (int i = 0; i < segments.Length; i++)
+        {
+            if (segments[i].Trim().Length == 0) continue;
+            var status = PathCheck.Check(segments[i]) switch
+            {
+                PathStatus.Exists => "Found",
+                PathStatus.Missing => "Not found",
+                PathStatus.Unreachable => "Drive or share not checked or not available",
+                _ => "Can't be checked",
+            };
+            entries.AddInfo(segments[i], $"Position {i + 1}: {status}", Environment.ExpandEnvironmentVariables(segments[i].Trim().Trim('"')));
+        }
+        groups.Add(entries);
+    }
 
     private static void ScanList(Variable v, List<CleanupGroup> groups, CleanerContext ctx, HashSet<string>? systemPathSet)
     {

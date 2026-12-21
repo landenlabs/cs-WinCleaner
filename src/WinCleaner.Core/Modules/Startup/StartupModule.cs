@@ -25,6 +25,8 @@ public sealed class StartupModule : ICleanerModule
 
     public bool ReportsSize => false;
 
+    public bool SupportsShowAll => true;
+
     /// <summary>A value in a Run / RunOnce / StartupApproved key.</summary>
     public sealed record RegistryValueTarget(RegistryHive Hive, string KeyPath, string ValueName, string Value);
 
@@ -84,8 +86,91 @@ public sealed class StartupModule : ICleanerModule
             ScanServices(services, drivers, ct);
 
             // HKLM startup-approved leftovers need admin; put them in the all-users group.
-            return new List<CleanupGroup> { userStartup, machineStartup, approved, services, drivers };
+            var groups = new List<CleanupGroup> { userStartup, machineStartup, approved, services, drivers };
+            if (context.ShowAll)
+            {
+                progress?.Report("Listing all startup programs and services...");
+                groups.Add(ListStartup());
+                groups.AddRange(ListServices(ct));
+            }
+            return groups;
         }, ct);
+
+    /// <summary>"Show All": every Run / RunOnce entry and Startup folder item.</summary>
+    private static CleanupGroup ListStartup()
+    {
+        var group = InfoGroup.Create("startup", "All startup programs", "Startup",
+            "Every program in the Run and RunOnce keys and the Startup folders, for you and for all users. Turn them on or off in Task Manager.");
+        foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+        {
+            foreach (var path in new[] { RunPath, RunOncePath, Wow64RunPath, Wow64RunOncePath })
+            {
+                using var key = Base(hive).OpenSubKey(path);
+                if (key is null) continue;
+                var approvedSub = path == RunPath ? "Run" : path == Wow64RunPath ? "Run32" : null;
+                foreach (var name in key.GetValueNames().Order(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string cmd) continue;
+                    group.AddInfo($"{name}  ({ShortHive(hive)}\\{path.Replace(@"SOFTWARE\", "").Replace(@"Microsoft\Windows\CurrentVersion\", "")})",
+                        $"{EnabledText(hive, approvedSub, name)}{cmd}", PathCheck.ExtractExecutable(cmd));
+                }
+            }
+
+            var folder = Environment.GetFolderPath(hive == RegistryHive.CurrentUser
+                ? Environment.SpecialFolder.Startup : Environment.SpecialFolder.CommonStartup);
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) continue;
+            foreach (var file in FileWalker.Files(new DirectoryInfo(folder), "*"))
+            {
+                if (file.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
+                var target = file.Extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ? Shortcut.GetTarget(file.FullName) : null;
+                group.AddInfo($"{file.Name}  ({(hive == RegistryHive.CurrentUser ? "Your" : "All-users")} Startup folder)",
+                    $"{EnabledText(hive, "StartupFolder", file.Name)}{target ?? file.FullName}", file.FullName);
+            }
+        }
+        return group;
+    }
+
+    /// <summary>Task Manager's setting: an odd first byte means the user turned the entry off.</summary>
+    private static string EnabledText(RegistryHive hive, string? approvedSub, string name)
+    {
+        if (approvedSub is null) return "";
+        using var key = Base(hive).OpenSubKey($@"{ApprovedPath}\{approvedSub}");
+        return key?.GetValue(name) is byte[] { Length: > 0 } b && (b[0] & 1) != 0 ? "Off: " : "On: ";
+    }
+
+    /// <summary>"Show All": every service and every driver.</summary>
+    private static CleanupGroup[] ListServices(CancellationToken ct)
+    {
+        var services = InfoGroup.Create("services", "All services", "Services", "Every Windows service, with its start type and program.");
+        var drivers = InfoGroup.Create("drivers", "All drivers", "Services", "Every driver, with its start type and file.");
+        using var root = Base(RegistryHive.LocalMachine).OpenSubKey(ServicesPath);
+        if (root is null) return [services, drivers];
+        foreach (var name in root.GetSubKeyNames().Order(StringComparer.OrdinalIgnoreCase))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using var sk = root.OpenSubKey(name);
+                if (sk?.GetValue("Type") is not int type) continue;
+                bool isWin32 = (type & 0x30) != 0;
+                if (!isWin32 && (type & 0x0F) == 0) continue;
+                var imagePath = sk.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                var display = sk.GetValue("DisplayName") as string;
+                var label = string.IsNullOrEmpty(display) || display.StartsWith('@') || display == name ? name : $"{display} ({name})";
+                var path = isWin32 ? (imagePath is null ? null : PathCheck.ExtractExecutable(imagePath)) : DriverPath(imagePath, name);
+                (isWin32 ? services : drivers).AddInfo(label,
+                    $"Start: {StartText(sk.GetValue("Start") as int? ?? 3)}   {(isWin32 ? imagePath : path)}", path);
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                // Protected service keys are skipped.
+            }
+        }
+        return [services, drivers];
+    }
+
+    private static string StartText(int start) =>
+        start switch { 0 => "Boot", 1 => "System", 2 => "Automatic", 3 => "Manual", 4 => "Disabled", _ => start.ToString() };
 
     private static CleanupGroup NewGroup(string id, string name, string category, string description, RiskLevel risk,
         bool defaultChecked, bool admin, CleanerContext ctx) => new()
@@ -218,7 +303,7 @@ public sealed class StartupModule : ICleanerModule
                 var imagePath = sk.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
                 var display = sk.GetValue("DisplayName") as string;
                 if (display is null || display.StartsWith('@')) display = name;
-                string startText = start switch { 0 => "Boot", 1 => "System", 2 => "Automatic", 3 => "Manual", 4 => "Disabled", _ => start.ToString() };
+                string startText = StartText(start);
 
                 bool isDriver = (type & 0x0F) != 0;
                 bool isWin32 = (type & 0x30) != 0;

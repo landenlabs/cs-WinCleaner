@@ -8,8 +8,8 @@ title: Privacy Policy
 **Publisher:** LanDen Labs
 
 WinCleaner is a free Windows desktop utility that finds and removes temporary files, broken
-environment variable entries, leftover Microsoft Store app folders, and startup entries and services
-whose program is gone. This policy explains what the app reads, what leaves your computer, and what
+environment variable entries, leftover Microsoft Store app folders, broken shortcuts, and startup
+entries and services whose program is gone. It also lists the items on your taskbar. This policy explains what the app reads, what leaves your computer, and what
 is stored.
 
 ## Summary
@@ -18,7 +18,7 @@ is stored.
   reporting**.
 - It is **free**. There are no fees, subscriptions or in-app purchases.
 - LanDen Labs **does not collect, receive or store any of your data**. There is no WinCleaner server.
-- The app **makes no internet or network connections**. Everything it shows is read on your PC and
+- The app **makes no internet connections**. Everything it shows is read on your PC and
   shown only to you.
 
 ## Information the app reads on your PC
@@ -35,6 +35,10 @@ To find what can be cleaned, WinCleaner reads, locally:
 - **Startup entries and services**: the Windows registry `Run` / `RunOnce` keys, Startup-folder
   shortcuts, Task Manager startup settings, and service and driver entries, to check whether the
   program each one points to still exists.
+- **Shortcuts** on the desktop and in the folders you add in **Settings**, to check whether each
+  target still exists.
+- **Taskbar items**: pinned items, the titles of open windows, notification area icons, and the
+  program path and start time of the programs they belong to. This list is only shown, never saved.
 
 The app **does not open or read the contents of your documents or other files**. It looks only at
 names, sizes, attributes, dates and shortcut targets. What it finds is shown in the app and is **not
@@ -42,7 +46,9 @@ sent to LanDen Labs or anyone else**.
 
 ## Network activity
 
-WinCleaner doesn't connect to the internet or your local network, and it doesn't check for updates.
+WinCleaner doesn't connect to the internet, and it doesn't check for updates. It reads from your local
+network only if you add a network folder in **Settings**, or if an item it checks is on a mapped
+network drive.
 
 ## Actions you choose to take
 
@@ -52,6 +58,7 @@ WinCleaner changes your PC only when you click **Clean selected** and confirm:
   Recycle Bin removes its contents for good.
 - **Environment variable** and **startup entry** changes are saved to `.reg` backup files first.
   Removed startup shortcuts are copied to the backup folder.
+- **Broken shortcuts** are copied to the backup folder before they are deleted.
 - **Services** are exported with `reg export` before they are removed with `sc delete`. A service is
   not removed if its export fails.
 - **Store app leftovers** are folders that no installed package uses. They are deleted directly.
@@ -70,6 +77,7 @@ Other buttons open another program only when you click them:
 WinCleaner saves its settings and history in `%LocalAppData%\WinCleaner\state.json`:
 
 - your **Keep temp files newer than** setting,
+- the folders you added to check for broken shortcuts, and whether to check subfolders,
 - for each cleanup group, how many times and when it was cleaned, how much space was freed, and your
   last checkbox choice,
 - the paths of items you cleaned, with how often and when (up to 500 per group),
@@ -79,7 +87,12 @@ WinCleaner saves its settings and history in `%LocalAppData%\WinCleaner\state.js
 Backups are saved in `%LocalAppData%\WinCleaner\backups`. They hold copies of the registry values,
 shortcuts and service keys that were changed or removed.
 
-This data never leaves your PC. To delete it, delete the `%LocalAppData%\WinCleaner` folder. Keep the
+Error reports are saved in `%LocalAppData%\WinCleaner\crashes` (the last 20). They hold the error trace, the
+WinCleaner, Windows and .NET versions, and what the app was doing, and can include file paths. After a crash, the
+app also reads the Windows event log entries about it. Reports are never sent; they are shared only if you copy
+and send one yourself.
+
+This data never leaves your PC unless you share it. To delete it, delete the `%LocalAppData%\WinCleaner` folder. Keep the
 backups if you might want to restore a change.
 
 ## Children

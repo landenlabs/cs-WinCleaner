@@ -18,6 +18,7 @@ public sealed class AboutForm : Form
         var copyright = asm.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright ?? "Copyright © LanDen Labs";
 
         Text = "About WinCleaner";
+        Icon = AppIcon.Value;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -40,9 +41,9 @@ public sealed class AboutForm : Form
 
         var icon = new PictureBox
         {
-            Image = (Icon ?? SystemIcons.Application).ToBitmap(),
+            Image = new Icon(AppIcon.Value, 128, 128).ToBitmap(),
             SizeMode = PictureBoxSizeMode.Zoom,
-            Size = new Size(48, 48),
+            Size = new Size(96, 96),
             Margin = new Padding(0, 0, 16, 0),
         };
         layout.Controls.Add(icon, 0, 0);
@@ -64,7 +65,7 @@ public sealed class AboutForm : Form
         }
 
         AddLabel($"WinCleaner v{version}", new Font(Font.FontFamily, 13F, FontStyle.Bold), 0);
-        AddLabel("Windows cleanup for temp files, environment variables, Store app leftovers and startup entries.");
+        AddLabel("Windows cleanup for temp files, environment variables, Store app leftovers, startup entries and broken shortcuts.");
         AddLabel(copyright, topMargin: 10);
         AddLabel("Open source under the Apache License 2.0.");
         AddLink("Website: landenlabs.com", HomeUrl);
