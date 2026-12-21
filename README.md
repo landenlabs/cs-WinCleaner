@@ -18,6 +18,8 @@ Copyright © 2026 LanDen Labs - Dennis Lang
 A Windows cleanup tool in C# / WinForms (.NET 10), in the style of Wise Disk Cleaner and CCleaner.
 Each tab scans one area and lists **cleanup groups** with checkboxes. Select a group to see its items.
 
+![Temporary Files tab](screens/temporary-files.png)
+
 | Tab | What it finds |
 | --- | --- |
 | **Temporary Files** | User and Windows temp, error reports, crash dumps, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / VS Code caches, npm / NuGet / pip / Yarn caches |
