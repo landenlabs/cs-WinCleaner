@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using WinCleaner.Core;
+using WinCleaner.Core.Modules.DiskCleanup;
 using WinCleaner.Core.Modules.EnvironmentVars;
 using WinCleaner.Core.Modules.Startup;
 using WinCleaner.Core.Modules.StoreApps;
@@ -22,6 +23,7 @@ public sealed class MainForm : Form
     private readonly bool _elevated = SystemInfo.IsElevated();
     private readonly TabControl _tabs;
     private readonly List<ModulePanel> _panels = [];
+    private readonly DiskCleanupPanel _diskCleanupPanel;
 
     private readonly ToolStripButton _scanButton;
     private readonly ToolStripButton _scanAllButton;
@@ -48,7 +50,7 @@ public sealed class MainForm : Form
 
         // Toolbar
         var tools = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(6, 2, 6, 2), ImageScalingSize = new Size(20, 20) };
-        _scanButton = new ToolStripButton("Scan", null, async (_, _) => await ScanAsync(CurrentPanel)) { ToolTipText = "Scan the current tab (F5)" };
+        _scanButton = new ToolStripButton("Scan", null, async (_, _) => await ScanCurrentAsync()) { ToolTipText = "Scan the current tab (F5)" };
         _scanAllButton = new ToolStripButton("Scan all", null, async (_, _) => await ScanAllAsync()) { ToolTipText = "Scan every tab" };
         _cleanButton = new ToolStripButton("Clean selected", null, async (_, _) => await CleanAsync()) { Font = new Font(Font, FontStyle.Bold) };
         _cancelButton = new ToolStripButton("Cancel", null, (_, _) => _cts?.Cancel()) { Enabled = false };
@@ -101,14 +103,25 @@ public sealed class MainForm : Form
             var panel = new ModulePanel(module, _state);
             panel.SelectionChanged += (_, _) => UpdateSelectionLabel();
             _panels.Add(panel);
-            var page = new TabPage(module.Title.Replace("&", "&&")) { Padding = new Padding(4) };
+            var page = new TabPage(module.Title.Replace("&", "&&")) { Padding = new Padding(4), Tag = panel };
             page.Controls.Add(panel);
             _tabs.TabPages.Add(page);
         }
+
+        // Read-only status tab: what Windows Disk Cleanup (cleanmgr.exe) would remove.
+        _diskCleanupPanel = new DiskCleanupPanel(_elevated);
+        _diskCleanupPanel.DriveChanged += async (_, _) => await ScanDiskCleanupAsync();
+        var dcPage = new TabPage("Disk Cleanup Status") { Padding = new Padding(4), Tag = _diskCleanupPanel };
+        dcPage.Controls.Add(_diskCleanupPanel);
+        _tabs.TabPages.Add(dcPage);
+
         _tabs.SelectedIndexChanged += async (_, _) =>
         {
             UpdateSelectionLabel();
-            if (CurrentPanel is { HasScanned: false } p && _cts is null) await ScanAsync(p);
+            _cleanButton.Enabled = _cts is null && !OnDiskCleanupTab;
+            if (_cts is not null) return;
+            if (CurrentPanel is { HasScanned: false } p) await ScanAsync(p);
+            else if (OnDiskCleanupTab && !_diskCleanupPanel.HasScanned) await ScanDiskCleanupAsync();
         };
 
         // Status bar
@@ -125,14 +138,49 @@ public sealed class MainForm : Form
         KeyPreview = true;
         KeyDown += async (_, e) =>
         {
-            if (e.KeyCode == Keys.F5 && _cts is null) await ScanAsync(CurrentPanel);
+            if (e.KeyCode == Keys.F5 && _cts is null) await ScanCurrentAsync();
             else if (e.KeyCode == Keys.F1) about.PerformClick();
         };
         Shown += async (_, _) => await ScanAsync(CurrentPanel);
         FormClosing += OnClosing;
     }
 
-    private ModulePanel? CurrentPanel => _tabs.SelectedIndex >= 0 ? _panels[_tabs.SelectedIndex] : null;
+    private ModulePanel? CurrentPanel => _tabs.SelectedTab?.Tag as ModulePanel;
+
+    private bool OnDiskCleanupTab => _tabs.SelectedTab?.Tag == _diskCleanupPanel;
+
+    private Task ScanCurrentAsync() => OnDiskCleanupTab ? ScanDiskCleanupAsync() : ScanAsync(CurrentPanel);
+
+    private async Task ScanDiskCleanupAsync()
+    {
+        if (_cts is not null) return;
+        _cts = new CancellationTokenSource();
+        SetBusy(true, "Asking Disk Cleanup handlers (Windows Update Cleanup can take a few minutes)...");
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var progress = new Progress<string>(s => _statusLabel.Text = s);
+            var items = await DiskCleanupScanner.ScanAsync(_diskCleanupPanel.Drive, progress, _cts.Token);
+            _diskCleanupPanel.SetItems(items);
+            _statusLabel.Text = $"Disk Cleanup Status: {Format.Bytes(_diskCleanupPanel.ShownBytes)} on {_diskCleanupPanel.Drive} ({sw.Elapsed.TotalSeconds:0.0} s)";
+        }
+        catch (OperationCanceledException)
+        {
+            _statusLabel.Text = "Scan cancelled";
+        }
+        catch (Exception ex)
+        {
+            _statusLabel.Text = "Scan failed";
+            MessageBox.Show(this, ex.ToString(), "Scan failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _cts.Dispose();
+            _cts = null;
+            SetBusy(false);
+            UpdateSelectionLabel();
+        }
+    }
 
     private CleanerContext NewContext() => new()
     {
@@ -144,6 +192,7 @@ public sealed class MainForm : Form
     private void SetBusy(bool busy, string? text = null)
     {
         foreach (var item in _busyDisabled) item.Enabled = !busy;
+        _cleanButton.Enabled = !busy && !OnDiskCleanupTab; // the Disk Cleanup tab is status only
         _cancelButton.Enabled = busy;
         _progressBar.Visible = busy;
         UseWaitCursor = busy;
@@ -190,6 +239,7 @@ public sealed class MainForm : Form
         {
             await ScanAsync(panel);
         }
+        await ScanDiskCleanupAsync();
     }
 
     private async Task CleanAsync()

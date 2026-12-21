@@ -26,6 +26,7 @@ Each tab scans one area and lists **cleanup groups** with checkboxes. Select a g
 | **Environment Variables** | PATH (and PSModulePath, `*PATH`) entries that are duplicated, blank, missing folders, unreachable drives, or user PATH entries already in the System PATH; variables pointing to missing folders |
 | **Store App Leftovers** | Folders in `C:\Program Files\WindowsApps` that no user has installed: old versions left after updates, removed apps, `Deleted` remnants |
 | **Startup & Services** | Run / RunOnce entries and Startup-folder shortcuts whose program is gone, leftover Task Manager startup settings, services and on-demand drivers whose file is missing |
+| **Disk Cleanup Status** | Status only. The same list and sizes Windows Disk Cleanup (`cleanmgr.exe`) shows, read from the handlers registered under `HKLM\...\Explorer\VolumeCaches`. Run as administrator to get the **Clean up system files** list (Windows Update Cleanup, previous installations, upgrade logs, ...). Nothing is deleted here; **Open Disk Cleanup** starts `cleanmgr` for the selected drive |
 
 ## Build and run
 
@@ -71,7 +72,9 @@ src/WinCleaner.Core/            class library (no UI)
   Modules/EnvironmentVars/      EnvironmentModule
   Modules/StoreApps/            StoreAppsModule
   Modules/Startup/              StartupModule (startup entries, services, drivers)
-src/WinCleaner.App/             WinForms UI: MainForm (toolbar, tabs), ModulePanel (sectioned group list + item list)
+  Modules/DiskCleanup/          DiskCleanupScanner (asks cleanmgr's IEmptyVolumeCache handlers for sizes; never purges)
+src/WinCleaner.App/             WinForms UI: MainForm (toolbar, tabs), ModulePanel (sectioned group list + item list),
+                                DiskCleanupPanel (read-only Disk Cleanup status tab)
 ```
 
 **To add a temp location**, add a `FolderRule` to `TempRuleCatalog.CreateDefault()`.
