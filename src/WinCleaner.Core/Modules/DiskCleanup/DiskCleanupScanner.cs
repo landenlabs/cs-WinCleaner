@@ -40,9 +40,10 @@ public static class DiskCleanupScanner
     /// Asks each handler in name order. A handler that crashes takes the process with it, so the app calls this
     /// from a worker process and uses <paramref name="startAfter"/> to carry on past the one that crashed.
     /// </summary>
+    /// <param name="onStep">Called before each call into the handler, so a crash can be pinned to one.</param>
     /// <param name="onStart">Called with the handler name, its number and the total, before it is asked.</param>
     public static Task ScanAsync(string drive, string? startAfter, Action<string, int, int> onStart,
-        Action<DiskCleanupItem> onItem, CancellationToken ct)
+        Action<string> onStep, Action<DiskCleanupItem> onItem, CancellationToken ct)
     {
         var volume = Path.GetPathRoot(drive) ?? drive;
         if (!volume.EndsWith('\\')) volume += "\\";
@@ -53,7 +54,7 @@ public static class DiskCleanupScanner
         {
             try
             {
-                ScanAll(volume, startAfter, onStart, onItem, ct);
+                ScanAll(volume, startAfter, onStart, onStep, onItem, ct);
                 tcs.SetResult();
             }
             catch (OperationCanceledException)
@@ -75,7 +76,7 @@ public static class DiskCleanupScanner
     }
 
     private static void ScanAll(string volume, string? startAfter, Action<string, int, int> onStart,
-        Action<DiskCleanupItem> onItem, CancellationToken ct)
+        Action<string> onStep, Action<DiskCleanupItem> onItem, CancellationToken ct)
     {
         using var root = Registry.LocalMachine.OpenSubKey(VolumeCachesKey);
         if (root is null) return;
@@ -86,12 +87,12 @@ public static class DiskCleanupScanner
             ct.ThrowIfCancellationRequested();
             if (startAfter is not null && StringComparer.OrdinalIgnoreCase.Compare(names[i], startAfter) <= 0) continue;
             onStart(names[i], i + 1, names.Length);
-            onItem(ScanHandler(names[i], volume, ct));
+            onItem(ScanHandler(names[i], volume, onStep, ct));
         }
         ct.ThrowIfCancellationRequested();
     }
 
-    private static DiskCleanupItem ScanHandler(string keyName, string volume, CancellationToken ct)
+    private static DiskCleanupItem ScanHandler(string keyName, string volume, Action<string> onStep, CancellationToken ct)
     {
         var started = DateTime.UtcNow;
         // Some handlers save state in their key, so open it writable when we can (admin only).
@@ -131,6 +132,7 @@ public static class DiskCleanupScanner
                 if (type is null) return Fail("Handler is not registered");
                 try
                 {
+                    onStep("Create");
                     instance = Activator.CreateInstance(type);
                 }
                 catch (Exception ex)
@@ -141,20 +143,22 @@ public static class DiskCleanupScanner
 
                 var hkey = key.Handle.DangerousGetHandle();
                 uint flags = 0;
-                IntPtr pDisplay = IntPtr.Zero, pDescription = IntPtr.Zero, pButton = IntPtr.Zero;
+                IntPtr pDisplay = IntPtr.Zero, pDescription = IntPtr.Zero;
+                onStep(instance is IEmptyVolumeCache2 ? "InitializeEx" : "Initialize");
                 int hr = instance is IEmptyVolumeCache2 cache2
-                    ? cache2.InitializeEx(hkey, volume, keyName, out pDisplay, out pDescription, out pButton, ref flags)
+                    ? cache2.InitializeEx(hkey, volume, keyName, out pDisplay, out pDescription, out _, ref flags)
                     : cache.Initialize(hkey, volume, out pDisplay, out pDescription, ref flags);
 
-                var display = TakeString(pDisplay) ?? regDisplay ?? keyName;
-                var description = TakeString(pDescription) ?? regDescription ?? "";
-                TakeString(pButton);
+                onStep("Read returned text");
+                var display = ReadString(pDisplay) ?? regDisplay ?? keyName;
+                var description = ReadString(pDescription) ?? regDescription ?? "";
 
                 if (hr < 0) return Fail($"Initialize failed (0x{hr:X8})");
                 bool enabledByDefault = (flags & EVCF_ENABLEBYDEFAULT) != 0;
                 if (hr == S_FALSE)
                 {
                     // The handler says there is nothing to clean on this drive, so cleanmgr hides it.
+                    onStep("Deactivate");
                     Deactivate(cache);
                     return new DiskCleanupItem
                     {
@@ -168,8 +172,10 @@ public static class DiskCleanupScanner
 
                 var callback = new ScanCallback(ct);
                 ulong used = 0;
+                onStep("GetSpaceUsed");
                 hr = cache.GetSpaceUsed(out used, callback);
                 ct.ThrowIfCancellationRequested();
+                onStep("Deactivate");
                 Deactivate(cache);
 
                 if (hr < 0)
@@ -207,8 +213,31 @@ public static class DiskCleanupScanner
             }
             finally
             {
-                if (instance is not null && Marshal.IsComObject(instance)) Marshal.FinalReleaseComObject(instance);
+                if (instance is not null && Marshal.IsComObject(instance))
+                {
+                    onStep("Release");
+                    Marshal.FinalReleaseComObject(instance);
+                }
             }
+        }
+    }
+
+    /// <summary>The handler's class ID, DLL and version, for error reports. Doesn't load the handler.</summary>
+    public static string DescribeHandler(string keyName)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey($@"{VolumeCachesKey}\{keyName}");
+            if (key?.GetValue(null) is not string clsid) return "no class ID registered";
+            using var server = Registry.ClassesRoot.OpenSubKey($@"CLSID\{clsid}\InprocServer32");
+            if (server?.GetValue(null) is not string dll) return clsid;
+            dll = Environment.ExpandEnvironmentVariables(dll.Trim('"'));
+            var version = File.Exists(dll) ? System.Diagnostics.FileVersionInfo.GetVersionInfo(dll) : null;
+            return $"{clsid} {dll} (version {version?.FileVersion ?? "unknown"}, {version?.CompanyName ?? "unknown company"})";
+        }
+        catch (Exception ex)
+        {
+            return "could not be read: " + ex.Message;
         }
     }
 
@@ -226,11 +255,14 @@ public static class DiskCleanupScanner
 
     private static string HResultText(Exception ex) => $"0x{ex.HResult:X8}: {ex.Message}";
 
-    private static string? TakeString(IntPtr p)
+    /// <summary>
+    /// Copies a string returned by a handler. It is deliberately not freed: handlers should allocate it with
+    /// CoTaskMemAlloc, but freeing one that doesn't would corrupt the heap. The worker process exits soon anyway.
+    /// </summary>
+    private static string? ReadString(IntPtr p)
     {
         if (p == IntPtr.Zero) return null;
         var s = Marshal.PtrToStringUni(p);
-        Marshal.FreeCoTaskMem(p);
         return string.IsNullOrWhiteSpace(s) ? null : s;
     }
 

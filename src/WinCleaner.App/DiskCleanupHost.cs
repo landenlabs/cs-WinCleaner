@@ -21,6 +21,9 @@ public static class DiskCleanupHost
     {
         public string? Start { get; set; }
 
+        /// <summary>The call about to be made into the current handler.</summary>
+        public string? Step { get; set; }
+
         public int Index { get; set; }
 
         public int Total { get; set; }
@@ -45,7 +48,7 @@ public static class DiskCleanupHost
             if (current is null) throw new InvalidOperationException("The Disk Cleanup worker stopped before it asked any handler.\n" + failure);
 
             items.Add(new DiskCleanupItem { KeyName = current, DisplayName = current, ShownByDiskCleanup = false, Note = "Handler crashed" });
-            crashes.Add($"Disk Cleanup handler \"{current}\" crashed.\n{failure}");
+            crashes.Add($"Disk Cleanup handler \"{current}\" crashed.\nHandler: {DiskCleanupScanner.DescribeHandler(current)}\n{failure}");
             after = current;
         }
     }
@@ -71,7 +74,7 @@ public static class DiskCleanupHost
         using var registration = ct.Register(() => _ = StopAsync(process));
 
         bool done = false;
-        string? current = null;
+        string? current = null, step = null;
         while (!done && await process.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line)
         {
             Message? message;
@@ -86,7 +89,12 @@ public static class DiskCleanupHost
             if (message?.Start is { } name)
             {
                 current = name;
+                step = null;
                 progress?.Report($"Disk Cleanup: asking \"{name}\" ({message.Index} of {message.Total})...");
+            }
+            else if (message?.Step is { } nextStep)
+            {
+                step = nextStep;
             }
             else if (message?.Item is { } item)
             {
@@ -100,7 +108,7 @@ public static class DiskCleanupHost
         ct.ThrowIfCancellationRequested();
         if (done) return (true, null, "");
 
-        var text = new StringBuilder($"Worker exit code: 0x{process.ExitCode:X8}{Meaning(process.ExitCode)}\n");
+        var text = new StringBuilder($"During: {step ?? "start"}\nWorker exit code: 0x{process.ExitCode:X8}{Meaning(process.ExitCode)}\n");
         var errors = (await stderr).Trim();
         if (errors.Length > 0) text.Append('\n').Append(errors).Append('\n');
         // Windows can log the crash a moment after the process ends.
@@ -168,7 +176,7 @@ public static class DiskCleanupHost
             void Send(Message m) => output.WriteLine(JsonSerializer.Serialize(m));
             DiskCleanupScanner.ScanAsync(args[1], args.Length > 2 ? args[2] : null,
                 (name, index, total) => Send(new Message { Start = name, Index = index, Total = total }),
-                item => Send(new Message { Item = item }), cts.Token).GetAwaiter().GetResult();
+                step => Send(new Message { Step = step }), item => Send(new Message { Item = item }), cts.Token).GetAwaiter().GetResult();
             Send(new Message { Done = true });
             return 0;
         }
