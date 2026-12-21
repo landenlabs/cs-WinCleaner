@@ -1,4 +1,19 @@
-# WinCleaner
+WinCleaner
+
+### C# Windows Cleanup Tool <!-- VERSION -->v1.0.0 - <!-- DATE -->21-Dec-2026
+
+Visit [landenlabs.com](https://landenlabs.com) for more tools and notes.
+
+## Author / credits
+![LanDen Labs](screens/landenlabs.webp)
+
+Author:
+  Dennis Lang 2026
+  https://landenlabs.com
+
+Copyright © 2026 LanDen Labs - Dennis Lang
+
+## Description
 
 A Windows cleanup tool in C# / WinForms (.NET 10), in the style of Wise Disk Cleaner and CCleaner.
 Each tab scans one area and lists **cleanup groups** with checkboxes. Select a group to see its items.
@@ -59,3 +74,14 @@ src/WinCleaner.App/             WinForms UI: MainForm (toolbar, tabs), ModulePan
 
 **To add a temp location**, add a `FolderRule` to `TempRuleCatalog.CreateDefault()`.
 **To add a new area**, implement `ICleanerModule` and add it to the `modules` array in `MainForm`.
+
+## License
+
+WinCleaner is open source under the [Apache License 2.0](LICENSE).
+
+## Privacy
+
+WinCleaner collects no data and makes no network connections. See the [privacy policy](docs/privacy.md)
+([web version](https://landenlabs.github.io/cs-WinCleaner/privacy.html)).
+
+[Top](#top)

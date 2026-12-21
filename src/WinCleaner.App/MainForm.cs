@@ -75,11 +75,21 @@ public sealed class MainForm : Form
             ToolTipText = "Needed for Windows temp files, system variables, Store leftovers and services",
         };
 
+        var about = new ToolStripButton("About", null, (_, _) =>
+        {
+            using var dlg = new AboutForm();
+            dlg.ShowDialog(this);
+        })
+        {
+            Alignment = ToolStripItemAlignment.Right,
+            ToolTipText = "Version, copyright, license, privacy policy and links (F1)",
+        };
+
         tools.Items.AddRange(
         [
             _scanButton, _scanAllButton, new ToolStripSeparator(), _cleanButton, _cancelButton, new ToolStripSeparator(),
             selectAll, selectNone, new ToolStripSeparator(), new ToolStripLabel("Keep temp files newer than:"), _ageCombo,
-            elevate, backups,
+            about, elevate, backups,
         ]);
         _busyDisabled.AddRange([_scanButton, _scanAllButton, _cleanButton, selectAll, selectNone, _ageCombo, elevate]);
 
@@ -116,6 +126,7 @@ public sealed class MainForm : Form
         KeyDown += async (_, e) =>
         {
             if (e.KeyCode == Keys.F5 && _cts is null) await ScanAsync(CurrentPanel);
+            else if (e.KeyCode == Keys.F1) about.PerformClick();
         };
         Shown += async (_, _) => await ScanAsync(CurrentPanel);
         FormClosing += OnClosing;
