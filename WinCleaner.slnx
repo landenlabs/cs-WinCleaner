@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WinCleaner.Core/WinCleaner.Core.csproj" />
+    <Project Path="src/WinCleaner.App/WinCleaner.App.csproj" />
+  </Folder>
+</Solution>

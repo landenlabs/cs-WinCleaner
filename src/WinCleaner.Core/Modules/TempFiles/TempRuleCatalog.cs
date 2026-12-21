@@ -1,0 +1,199 @@
+namespace WinCleaner.Core.Modules.TempFiles;
+
+/// <summary>
+/// The built-in list of temporary-file locations. To support a new app, add a rule here.
+/// </summary>
+public static class TempRuleCatalog
+{
+    private const string System = "Windows";
+    private const string Browsers = "Browsers";
+    private const string Apps = "Applications";
+    private const string Dev = "Developer tools";
+
+    public static IReadOnlyList<TempRule> CreateDefault()
+    {
+        var rules = new List<TempRule>
+        {
+            new FolderRule
+            {
+                Id = "win.usertemp", Name = "User temporary files", Category = System,
+                Description = "Files in your %TEMP% folder that programs left behind. Files newer than the minimum age are kept.",
+                Roots = [@"%TEMP%"], DefaultChecked = true,
+            },
+            new FolderRule
+            {
+                Id = "win.systemtemp", Name = "Windows temporary files", Category = System,
+                Description = "Files in C:\\Windows\\Temp left behind by installers and services.",
+                Roots = [@"%SystemRoot%\Temp"], DefaultChecked = true, RequiresAdmin = true,
+            },
+            new FolderRule
+            {
+                Id = "win.wer", Name = "Windows error reports", Category = System,
+                Description = "Crash and problem reports that were sent to Microsoft or queued.",
+                Roots =
+                [
+                    @"%LocalAppData%\Microsoft\Windows\WER\ReportArchive",
+                    @"%LocalAppData%\Microsoft\Windows\WER\ReportQueue",
+                    @"%ProgramData%\Microsoft\Windows\WER\ReportArchive",
+                    @"%ProgramData%\Microsoft\Windows\WER\ReportQueue",
+                    @"%ProgramData%\Microsoft\Windows\WER\Temp",
+                ],
+                DefaultChecked = true,
+            },
+            new FolderRule
+            {
+                Id = "win.crashdumps", Name = "Application crash dumps", Category = System,
+                Description = "Memory dumps written when programs crashed. Only needed to debug those crashes.",
+                Roots = [@"%LocalAppData%\CrashDumps", @"%SystemRoot%\Minidump"], DefaultChecked = true, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "win.memorydump", Name = "System memory dump (MEMORY.DMP)", Category = System,
+                Description = "The full memory dump from the last blue screen. Can be several GB.",
+                Roots = [@"%SystemRoot%"], FilePattern = "MEMORY.DMP", Recurse = false, MinAge = TimeSpan.Zero,
+                RequiresAdmin = true, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "win.thumbcache", Name = "Thumbnail cache", Category = System,
+                Description = "Explorer's picture thumbnails. They are rebuilt when you browse folders. Files in use are skipped.",
+                Roots = [@"%LocalAppData%\Microsoft\Windows\Explorer"], FilePattern = "thumbcache_*.db", Recurse = false,
+                MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "win.inetcache", Name = "Internet cache (WinINet)", Category = System,
+                Description = "Web cache used by Windows components and older apps.",
+                Roots = [@"%LocalAppData%\Microsoft\Windows\INetCache"], MinAge = TimeSpan.Zero, DefaultChecked = true,
+            },
+            new FolderRule
+            {
+                Id = "win.d3dcache", Name = "DirectX shader cache", Category = System,
+                Description = "Compiled graphics shaders. Games and apps rebuild them as needed.",
+                Roots = [@"%LocalAppData%\D3DSCache"], MinAge = TimeSpan.Zero, DefaultChecked = true,
+            },
+            new FolderRule
+            {
+                Id = "win.prefetch", Name = "Prefetch data", Category = System,
+                Description = "Windows uses these files to start programs faster. Removing them may slow the next few starts.",
+                Roots = [@"%SystemRoot%\Prefetch"], FilePattern = "*.pf", Recurse = false, RequiresAdmin = true, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "win.wudownload", Name = "Windows Update download cache", Category = System,
+                Description = "Downloaded update files. Clean only when no update is installing.",
+                Roots = [@"%SystemRoot%\SoftwareDistribution\Download"], RequiresAdmin = true, Risk = RiskLevel.Medium,
+            },
+            new FolderRule
+            {
+                Id = "win.deliveryopt", Name = "Delivery Optimization cache", Category = System,
+                Description = "Update files kept to share with other PCs.",
+                Roots = [@"%SystemRoot%\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache"],
+                RequiresAdmin = true, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "win.logs", Name = "Old Windows log files", Category = System,
+                Description = "Log files in C:\\Windows\\Logs older than 7 days.",
+                Roots = [@"%SystemRoot%\Logs"], FilePattern = "*.log", MinAge = TimeSpan.FromDays(7),
+                RequiresAdmin = true, Risk = RiskLevel.Low,
+            },
+            new RecycleBinRule
+            {
+                Id = "win.recyclebin", Name = "Recycle Bin", Category = System,
+                Description = "Permanently deletes the files in the Recycle Bin.", Risk = RiskLevel.Low,
+            },
+
+            Chromium("browser.chrome", "Google Chrome cache", @"%LocalAppData%\Google\Chrome\User Data"),
+            Chromium("browser.edge", "Microsoft Edge cache", @"%LocalAppData%\Microsoft\Edge\User Data"),
+            Chromium("browser.brave", "Brave cache", @"%LocalAppData%\BraveSoftware\Brave-Browser\User Data"),
+            Chromium("browser.vivaldi", "Vivaldi cache", @"%LocalAppData%\Vivaldi\User Data"),
+            new FolderRule
+            {
+                Id = "browser.firefox", Name = "Mozilla Firefox cache", Category = Browsers,
+                Description = "Cached web pages and images. History, passwords and cookies are not touched.",
+                Roots = [@"%LocalAppData%\Mozilla\Firefox\Profiles\*\cache2", @"%LocalAppData%\Mozilla\Firefox\Profiles\*\thumbnails"],
+                Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, DefaultChecked = true,
+            },
+
+            new FolderRule
+            {
+                Id = "app.nvidia", Name = "NVIDIA shader caches", Category = Apps,
+                Description = "Compiled shaders from the NVIDIA driver. Rebuilt as needed.",
+                Roots =
+                [
+                    @"%LocalAppData%\NVIDIA\DXCache", @"%LocalAppData%\NVIDIA\GLCache",
+                    @"%UserProfile%\AppData\LocalLow\NVIDIA\PerDriverVersion\DXCache",
+                ],
+                Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "app.teams", Name = "Microsoft Teams (classic) cache", Category = Apps,
+                Roots =
+                [
+                    @"%AppData%\Microsoft\Teams\Cache", @"%AppData%\Microsoft\Teams\Code Cache",
+                    @"%AppData%\Microsoft\Teams\GPUCache", @"%AppData%\Microsoft\Teams\Service Worker\CacheStorage",
+                ],
+                Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "app.vscode", Name = "Visual Studio Code cache", Category = Apps,
+                Roots =
+                [
+                    @"%AppData%\Code\Cache", @"%AppData%\Code\CachedData", @"%AppData%\Code\CachedExtensionVSIXs",
+                    @"%AppData%\Code\Code Cache", @"%AppData%\Code\GPUCache",
+                ],
+                Mode = EntryMode.WholeRoot, Risk = RiskLevel.Low,
+            },
+
+            new FolderRule
+            {
+                Id = "dev.npm", Name = "npm cache", Category = Dev,
+                Description = "Downloaded npm packages. They are downloaded again when needed.",
+                Roots = [@"%LocalAppData%\npm-cache\_cacache"], Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "dev.nuget", Name = "NuGet HTTP cache", Category = Dev,
+                Description = "NuGet's download cache (not the global packages folder).",
+                Roots = [@"%LocalAppData%\NuGet\v3-cache", @"%LocalAppData%\NuGet\plugins-cache"],
+                Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "dev.pip", Name = "pip cache", Category = Dev,
+                Roots = [@"%LocalAppData%\pip\cache"], Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "dev.yarn", Name = "Yarn cache", Category = Dev,
+                Roots = [@"%LocalAppData%\Yarn\Cache"], Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+        };
+
+        return rules;
+    }
+
+    private static FolderRule Chromium(string id, string name, string userData) => new()
+    {
+        Id = id,
+        Name = name,
+        Category = Browsers,
+        Description = "Cached web pages, scripts and graphics. History, passwords and cookies are not touched. " +
+                      "Close the browser first for the best result.",
+        Roots =
+        [
+            userData + @"\*\Cache",
+            userData + @"\*\Code Cache",
+            userData + @"\*\GPUCache",
+            userData + @"\*\Service Worker\CacheStorage",
+            userData + @"\ShaderCache",
+            userData + @"\GrShaderCache",
+        ],
+        Mode = EntryMode.WholeRoot,
+        MinAge = TimeSpan.Zero,
+        DefaultChecked = true,
+    };
+}
