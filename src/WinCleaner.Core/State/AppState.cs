@@ -55,6 +55,8 @@ public sealed class AppState
     /// <summary>A group goes into "Recent cleanups" once it has been cleaned at least this many times.</summary>
     public int RecentThreshold { get; set; } = 1;
 
+    public bool DarkTheme { get; set; }
+
     /// <summary>Folders, besides the desktop, to check for broken shortcuts.</summary>
     public List<string> ShortcutFolders { get; set; } = [];
 

@@ -25,15 +25,15 @@ Each tab scans one area and lists **cleanup groups** with checkboxes. Select a g
 | Tab | What it finds |
 | --- | --- |
 | **Temporary Files** | User and Windows temp, error reports, crash dumps, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / VS Code caches, npm / NuGet / pip / Yarn caches |
-| **Environment Variables** | PATH (and PSModulePath, `*PATH`) entries that are duplicated, blank, missing folders, unreachable drives, or user PATH entries already in the System PATH; variables pointing to missing folders |
-| **Store App Leftovers** | Folders in `C:\Program Files\WindowsApps` that no user has installed: old versions left after updates, removed apps, `Deleted` remnants |
+| **Env Variables** | PATH (and PSModulePath, `*PATH`) entries that are duplicated, blank, missing folders, unreachable drives, or user PATH entries already in the System PATH; variables pointing to missing folders |
+| **Store Apps** | Folders in `C:\Program Files\WindowsApps` that no user has installed: old versions left after updates, removed apps, `Deleted` remnants |
 | **Startup & Services** | Run / RunOnce entries and Startup-folder shortcuts whose program is gone, leftover Task Manager startup settings, services and on-demand drivers whose file is missing |
-| **Broken Shortcuts** | `.lnk` shortcuts on your desktop, the public desktop, and any folders you add in **Settings**, whose target no longer exists. Targets on network, removable or missing drives are not listed |
-| **Disk Cleanup Status** | Status only. The same list and sizes Windows Disk Cleanup (`cleanmgr.exe`) shows, read from the handlers registered under `HKLM\...\Explorer\VolumeCaches`. Run as administrator to get the **Clean up system files** list (Windows Update Cleanup, previous installations, upgrade logs, ...). Nothing is deleted here; **Open Disk Cleanup** starts `cleanmgr` for the selected drive |
+| **Shortcuts** | `.lnk` shortcuts on your desktop, the public desktop, and any folders you add in **Settings**, whose target no longer exists. Targets on network, removable or missing drives are not listed |
+| **Disk Cleanup** | Status only. The same list and sizes Windows Disk Cleanup (`cleanmgr.exe`) shows, read from the handlers registered under `HKLM\...\Explorer\VolumeCaches`. Run as administrator to get the **Clean up system files** list (Windows Update Cleanup, previous installations, upgrade logs, ...). Nothing is deleted here; **Open Disk Cleanup** starts `cleanmgr` for the selected drive |
 | **Taskbar** | List only. Pinned shortcuts and Store apps, open windows, and tray icons of running programs (Windows 11), with name, type, date and path. Click a column header to sort. The date is when a pinned shortcut was created, a Store app was installed or updated, or a running program was started |
 
-Check **Show All** on the Environment Variables, Store App Leftovers and Startup & Services tabs to also list every
-variable and Path entry, installed package, startup program, service and driver. These lists are for information only.
+Check **Show All** on the Env Variables, Store Apps, Startup & Services and Shortcuts tabs to also list every
+variable and Path entry, installed package, startup program, service, driver and shortcut. These lists are for information only.
 
 ## If something goes wrong
 
@@ -64,6 +64,7 @@ State is saved to `%LocalAppData%\WinCleaner\state.json`:
 - **Items**: how often each folder, file or entry was cleaned. Items you clean often are listed first.
 - **Exclusions**: if you uncheck an item, it stays unchecked in later scans.
 - **Settings**: the extra folders to check for broken shortcuts, and whether to check subfolders.
+- **Theme**: dark or light. Click the half-black, half-white circle in the toolbar to switch.
 
 ## Safety
 
@@ -95,6 +96,7 @@ src/WinCleaner.Core/            class library (no UI)
 src/WinCleaner.App/             WinForms UI: MainForm (toolbar, tabs), ModulePanel (sectioned group list + item list),
                                 DiskCleanupPanel (read-only Disk Cleanup status tab), TaskbarPanel (read-only sortable list),
                                 SettingsForm, AboutForm, CrashReporter and CrashDialog (error reports),
+                                Theme and ThemedListView (dark and light theme),
                                 DiskCleanupHost (runs the Disk Cleanup handlers in a worker process)
 ```
 

@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using WinCleaner.Core;
+using WinCleaner.Core.Modules.Shortcuts;
 using WinCleaner.Core.State;
 using WinCleaner.Core.Util;
 
@@ -13,6 +13,8 @@ namespace WinCleaner.App;
 public sealed class ModulePanel : UserControl
 {
     private const int MaxEntriesShown = 5000;
+    private const int ItemColumn = 0;
+    private const int DetailsColumn = 4;
 
     private readonly AppState _state;
     private readonly ListView _groupList;
@@ -30,6 +32,8 @@ public sealed class ModulePanel : UserControl
 
     private IReadOnlyList<CleanupGroup> _groups = [];
     private bool _populating;
+    private int? _entrySortColumn; // null = default order
+    private bool _entrySortDescending;
 
     public ModulePanel(ICleanerModule module, AppState state)
     {
@@ -46,7 +50,7 @@ public sealed class ModulePanel : UserControl
             UseMnemonic = false,
         };
 
-        _groupList = new ListView
+        _groupList = new ThemedListView
         {
             Dock = DockStyle.Fill,
             View = View.Details,
@@ -81,7 +85,7 @@ public sealed class ModulePanel : UserControl
             Text = "Select a group to see its items. Uncheck an item to keep it; the app remembers that choice.",
         };
 
-        _entryList = new ListView
+        _entryList = new ThemedListView
         {
             Dock = DockStyle.Fill,
             View = View.Details,
@@ -96,6 +100,7 @@ public sealed class ModulePanel : UserControl
         _entryList.Columns.Add("Cleaned before", 140);
         _entryList.Columns.Add("Details", 500);
         _entryList.ItemChecked += OnEntryItemChecked;
+        _entryList.ColumnClick += OnEntryColumnClick;
         _entryList.ContextMenuStrip = BuildEntryMenu();
 
         var split = new SplitContainer
@@ -220,7 +225,7 @@ public sealed class ModulePanel : UserControl
                 item.Group = SectionFor(g);
                 item.Checked = g.Available && g.Entries.Count > 0 && _state.ResolveChecked(g);
                 if (!g.InfoOnly && (!g.Available || g.Entries.Count == 0)) item.ForeColor = SystemColors.GrayText;
-                else if (g.Risk == RiskLevel.High) item.ForeColor = Color.DarkRed;
+                else if (g.Risk == RiskLevel.High) item.ForeColor = Theme.Danger;
 
                 _groupList.Items.Add(item);
                 if (g.Id == selectedId) item.Selected = true;
@@ -294,6 +299,7 @@ public sealed class ModulePanel : UserControl
     private void ShowEntries()
     {
         var g = _groupList.SelectedItems.Count > 0 ? _groupList.SelectedItems[0].Tag as CleanupGroup : null;
+        var selected = _entryList.SelectedItems.Cast<ListViewItem>().Select(i => i.Tag).ToHashSet();
         _populating = true;
         _entryList.BeginUpdate();
         try
@@ -309,14 +315,13 @@ public sealed class ModulePanel : UserControl
             _descriptionLabel.Text = g.Description + (g.Notice is null ? "" : $"  [{g.Notice}]");
             var history = _state.FindHistory(g.Id);
 
-            // Items you have cleaned before come first, then the biggest.
+            // By default, items you have cleaned before come first, then the biggest.
             var ordered = g.Entries
                 .OrderByDescending(e => history?.Entries.GetValueOrDefault(e.Key)?.TimesCleaned ?? 0)
                 .ThenByDescending(e => e.Bytes)
-                .ThenBy(e => g.InfoOnly ? "" : e.Display, StringComparer.OrdinalIgnoreCase) // full lists are already in order
-                .Take(MaxEntriesShown);
+                .ThenBy(e => g.InfoOnly ? "" : e.Display, StringComparer.OrdinalIgnoreCase); // full lists are already in order
 
-            foreach (var e in ordered)
+            foreach (var e in SortEntries(ordered).Take(MaxEntriesShown))
             {
                 var eh = history?.Entries.GetValueOrDefault(e.Key);
                 var item = new ListViewItem(e.Display) { Tag = e, Checked = e.Included, ToolTipText = e.Detail ?? e.Display };
@@ -325,6 +330,7 @@ public sealed class ModulePanel : UserControl
                 item.SubItems.Add(eh is null ? "" : $"{eh.TimesCleaned}x, last {eh.LastCleanedUtc.ToLocalTime():d}");
                 item.SubItems.Add(e.Detail ?? "");
                 _entryList.Items.Add(item);
+                if (selected.Contains(e)) item.Selected = true;
             }
 
             if (g.Entries.Count > MaxEntriesShown)
@@ -335,6 +341,32 @@ public sealed class ModulePanel : UserControl
             _entryList.EndUpdate();
             _populating = false;
         }
+    }
+
+    /// <summary>Applies the clicked column's sort; ties keep the default order and blanks stay at the bottom.</summary>
+    private IEnumerable<CleanupEntry> SortEntries(IEnumerable<CleanupEntry> entries)
+    {
+        if (_entrySortColumn is not int column) return entries;
+        Func<CleanupEntry, string> key = column == ItemColumn ? e => e.Display : e => e.Detail ?? "";
+        var sorted = entries.OrderBy(e => key(e).Length == 0);
+        return _entrySortDescending
+            ? sorted.ThenByDescending(key, StringComparer.CurrentCultureIgnoreCase)
+            : sorted.ThenBy(key, StringComparer.CurrentCultureIgnoreCase);
+    }
+
+    /// <summary>Clicking "Item" or "Details" cycles through ascending, descending and the default order.</summary>
+    private void OnEntryColumnClick(object? sender, ColumnClickEventArgs e)
+    {
+        if (e.Column is not (ItemColumn or DetailsColumn)) return;
+
+        if (_entrySortColumn != e.Column) (_entrySortColumn, _entrySortDescending) = (e.Column, false);
+        else if (!_entrySortDescending) _entrySortDescending = true;
+        else (_entrySortColumn, _entrySortDescending) = (null, false);
+
+        var arrow = _entrySortDescending ? " \u25BC" : " \u25B2";
+        _entryList.Columns[ItemColumn].Text = "Item" + (_entrySortColumn == ItemColumn ? arrow : "");
+        _entryList.Columns[DetailsColumn].Text = "Details" + (_entrySortColumn == DetailsColumn ? arrow : "");
+        ShowEntries();
     }
 
     private void OnEntryItemChecked(object? sender, ItemCheckedEventArgs e)
@@ -351,11 +383,15 @@ public sealed class ModulePanel : UserControl
     private ContextMenuStrip BuildEntryMenu()
     {
         var menu = new ContextMenuStrip();
-        var open = new ToolStripMenuItem("Show in Explorer", null, (_, _) =>
+        bool shortcuts = Module is ShortcutsModule;
+        var open = new ToolStripMenuItem(shortcuts ? "Open shortcut's folder" : "Show in Explorer", null, (_, _) =>
         {
-            if (SelectedEntryPath() is { } path)
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            if (SelectedEntryPath() is { } path) ExplorerWindow.Show(this, path);
         });
+        var openTarget = new ToolStripMenuItem("Open target's folder", null, (_, _) =>
+        {
+            if (SelectedTargetPath() is { } path) ExplorerWindow.Show(this, path);
+        }) { Visible = shortcuts, ToolTipText = "If the target is gone, opens the nearest folder that still exists" };
         var copy = new ToolStripMenuItem("Copy", null, (_, _) =>
         {
             if (_entryList.SelectedItems.Count > 0 && _entryList.SelectedItems[0].Tag is CleanupEntry e)
@@ -363,8 +399,12 @@ public sealed class ModulePanel : UserControl
         });
         var keepAll = new ToolStripMenuItem("Uncheck all items in this group", null, (_, _) => SetAllEntries(false));
         var includeAll = new ToolStripMenuItem("Check all items in this group", null, (_, _) => SetAllEntries(true));
-        menu.Items.AddRange([open, copy, new ToolStripSeparator(), includeAll, keepAll]);
-        menu.Opening += (_, _) => open.Enabled = SelectedEntryPath() is not null;
+        menu.Items.AddRange([open, openTarget, copy, new ToolStripSeparator(), includeAll, keepAll]);
+        menu.Opening += (_, _) =>
+        {
+            open.Enabled = SelectedEntryPath() is not null;
+            openTarget.Enabled = SelectedTargetPath() is not null;
+        };
         return menu;
     }
 
@@ -373,6 +413,11 @@ public sealed class ModulePanel : UserControl
         if (!_entryList.CheckBoxes) return; // a Show All list
         foreach (ListViewItem item in _entryList.Items) item.Checked = check;
     }
+
+    private string? SelectedTargetPath() =>
+        _entryList.SelectedItems.Count > 0 && _entryList.SelectedItems[0].Tag is CleanupEntry { TargetPath: { } target }
+            ? Environment.ExpandEnvironmentVariables(target)
+            : null;
 
     private string? SelectedEntryPath()
     {

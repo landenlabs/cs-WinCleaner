@@ -39,9 +39,9 @@ public sealed class MainForm : Form
 
     private CancellationTokenSource? _cts;
 
-    public MainForm()
+    public MainForm(AppState state)
     {
-        _state = AppState.Load();
+        _state = state;
 
         Text = "WinCleaner" + (_elevated ? " (Administrator)" : "");
         Width = 1200;
@@ -67,7 +67,7 @@ public sealed class MainForm : Form
             SaveState();
         };
         var backups = new ToolStripButton("Backups", null, (_, _) =>
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{SystemInfo.BackupDirectory}\"") { UseShellExecute = true }))
+            ExplorerWindow.OpenFolder(this, SystemInfo.BackupDirectory))
         {
             Alignment = ToolStripItemAlignment.Right,
             ToolTipText = "Open the folder with .reg backups of environment, startup and service changes, and removed shortcuts",
@@ -95,16 +95,28 @@ public sealed class MainForm : Form
             ToolTipText = "Version, copyright, license, privacy policy and links (F1)",
         };
 
+        var theme = new ToolStripButton("Dark / light theme", Theme.LoadToggleImage(), (_, _) =>
+        {
+            _state.DarkTheme = !_state.DarkTheme;
+            Theme.Switch(this, _state.DarkTheme);
+            SaveState();
+        })
+        {
+            Alignment = ToolStripItemAlignment.Right,
+            DisplayStyle = ToolStripItemDisplayStyle.Image,
+            ToolTipText = "Switch between dark and light theme",
+        };
+
         tools.Items.AddRange(
         [
             _scanButton, _scanAllButton, new ToolStripSeparator(), _cleanButton, _cancelButton, new ToolStripSeparator(),
             selectAll, selectNone, new ToolStripSeparator(), new ToolStripLabel("Keep temp files newer than:"), _ageCombo,
-            about, settings, elevate, backups,
+            about, theme, settings, elevate, backups,
         ]);
         _busyDisabled.AddRange([_scanButton, _scanAllButton, _cleanButton, selectAll, selectNone, _ageCombo, elevate, settings]);
 
         // Tabs, one per module. Add new modules here.
-        _tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
+        _tabs = new ThemedTabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
         ICleanerModule[] modules = [new TempFilesModule(), new EnvironmentModule(), new StoreAppsModule(), new StartupModule(), new ShortcutsModule()];
         foreach (var module in modules)
         {
@@ -120,7 +132,7 @@ public sealed class MainForm : Form
         // Read-only status tab: what Windows Disk Cleanup (cleanmgr.exe) would remove.
         _diskCleanupPanel = new DiskCleanupPanel(_elevated);
         _diskCleanupPanel.DriveChanged += async (_, _) => await ScanDiskCleanupAsync();
-        var dcPage = new TabPage("Disk Cleanup Status") { Padding = new Padding(4), Tag = _diskCleanupPanel };
+        var dcPage = new TabPage("Disk Cleanup") { Padding = new Padding(4), Tag = _diskCleanupPanel };
         dcPage.Controls.Add(_diskCleanupPanel);
         _tabs.TabPages.Add(dcPage);
 
@@ -223,7 +235,7 @@ public sealed class MainForm : Form
             var progress = new Progress<string>(s => _statusLabel.Text = s);
             var result = await DiskCleanupHost.ScanAsync(_diskCleanupPanel.Drive, progress, _cts.Token);
             _diskCleanupPanel.SetItems(result.Items);
-            _statusLabel.Text = $"Disk Cleanup Status: {Format.Bytes(_diskCleanupPanel.ShownBytes)} on {_diskCleanupPanel.Drive} ({sw.Elapsed.TotalSeconds:0.0} s)";
+            _statusLabel.Text = $"Disk Cleanup: {Format.Bytes(_diskCleanupPanel.ShownBytes)} on {_diskCleanupPanel.Drive} ({sw.Elapsed.TotalSeconds:0.0} s)";
             if (result.Crashes.Count > 0)
             {
                 CrashReporter.Show(this, "Disk Cleanup handler crashed",

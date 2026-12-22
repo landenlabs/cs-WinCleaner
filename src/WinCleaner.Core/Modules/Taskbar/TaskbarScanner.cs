@@ -77,7 +77,7 @@ public static class TaskbarScanner
         DateTime? date = File.Exists(file) ? File.GetCreationTime(file) : null;
         bool isLink = file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
         var target = isLink ? Shortcut.GetTarget(file) : null;
-        bool broken = date is null || (isLink && Shortcuts.ShortcutsModule.BrokenTarget(file) is not null);
+        bool broken = date is null || (isLink && Shortcuts.ShortcutsModule.IsBroken(target));
         var details = date is null ? "Shortcut file is missing: " + file
             : broken ? "Target not found. Shortcut: " + file
             : "Shortcut: " + file;

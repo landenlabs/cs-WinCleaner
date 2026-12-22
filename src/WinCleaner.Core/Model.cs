@@ -32,6 +32,9 @@ public sealed class CleanupEntry
 
     /// <summary>Module-private data needed to clean this entry.</summary>
     public object? Tag { get; init; }
+
+    /// <summary>For a shortcut: the file or folder it points to. It may not exist.</summary>
+    public string? TargetPath { get; init; }
 }
 
 /// <summary>A category of cleanable items that the user enables or disables with one checkbox.</summary>
@@ -83,10 +86,10 @@ public static class InfoGroup
         InfoOnly = true, Available = false, Notice = "Information only",
     };
 
-    public static void AddInfo(this CleanupGroup group, string display, string detail, string? path = null) =>
+    public static void AddInfo(this CleanupGroup group, string display, string detail, string? path = null, string? target = null) =>
         group.Entries.Add(new CleanupEntry
         {
-            Key = $"{group.Id}|{group.Entries.Count}", Display = display, Detail = detail, FileCount = 1, Tag = path,
+            Key = $"{group.Id}|{group.Entries.Count}", Display = display, Detail = detail, FileCount = 1, Tag = path, TargetPath = target,
         });
 }
 

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using WinCleaner.Core.Modules.Taskbar;
 
 namespace WinCleaner.App;
@@ -82,7 +81,7 @@ public sealed class TaskbarPanel : UserControl
             {
                 var row = new ListViewItem(i.Position.ToString()) { Tag = i, ToolTipText = i.Details };
                 row.SubItems.AddRange([i.Name, i.Type, i.Date?.ToString("g") ?? "", i.Date is null ? "" : i.DateMeaning, i.Path, i.Details]);
-                if (i.Broken) row.ForeColor = Color.DarkRed;
+                if (i.Broken) row.ForeColor = Theme.Danger;
                 _list.Items.Add(row);
             }
         }
@@ -123,8 +122,7 @@ public sealed class TaskbarPanel : UserControl
         var menu = new ContextMenuStrip();
         var open = new ToolStripMenuItem("Show in Explorer", null, (_, _) =>
         {
-            if (Selected is { } i)
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{i.Path}\"") { UseShellExecute = true });
+            if (Selected is { } i) ExplorerWindow.Show(this, i.Path);
         });
         var copy = new ToolStripMenuItem("Copy", null, (_, _) =>
         {

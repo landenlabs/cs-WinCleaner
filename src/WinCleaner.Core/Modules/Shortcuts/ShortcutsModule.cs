@@ -13,11 +13,13 @@ public sealed class ShortcutsModule : ICleanerModule
 
     public string Id => "shortcuts";
 
-    public string Title => "Broken Shortcuts";
+    public string Title => "Shortcuts";
 
     public string Description => "Shortcuts on the desktop, and in folders you add in Settings, that point to files or folders that no longer exist.";
 
     public bool ReportsSize => false;
+
+    public bool SupportsShowAll => true;
 
     private sealed record ShortcutFile(string Path);
 
@@ -25,6 +27,7 @@ public sealed class ShortcutsModule : ICleanerModule
         Task.Run<IReadOnlyList<CleanupGroup>>(() =>
         {
             var groups = new List<CleanupGroup>();
+            var allGroups = new List<CleanupGroup>(); // "Show All": every shortcut, one list per folder
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // overlapping folders list a shortcut once
 
             void Scan(string id, string name, string category, string folder, bool admin)
@@ -45,8 +48,12 @@ public sealed class ShortcutsModule : ICleanerModule
                     Available = !blocked,
                     Notice = !exists ? "Folder not found" : blocked ? "Requires administrator" : null,
                 };
-                if (exists) ScanFolder(new DirectoryInfo(folder), context.ShortcutSubfolders, group, seen, ct);
+                var all = context.ShowAll
+                    ? InfoGroup.Create(id, $"All shortcuts: {name}", category, $"Every shortcut in {folder} and its target.")
+                    : null;
+                if (exists) ScanFolder(new DirectoryInfo(folder), context.ShortcutSubfolders, group, all, seen, ct);
                 groups.Add(group);
+                if (all is not null) allGroups.Add(all);
             }
 
             var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -59,15 +66,20 @@ public sealed class ShortcutsModule : ICleanerModule
                 var folder = Environment.ExpandEnvironmentVariables(raw);
                 Scan("shortcuts.folder|" + PathCheck.Normalize(raw), folder, "Settings folder", folder, admin: false);
             }
+            groups.AddRange(allGroups);
             return groups;
         }, ct);
 
-    private static void ScanFolder(DirectoryInfo dir, bool recurse, CleanupGroup group, HashSet<string> seen, CancellationToken ct)
+    private static void ScanFolder(DirectoryInfo dir, bool recurse, CleanupGroup group, CleanupGroup? all, HashSet<string> seen, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         foreach (var file in FileWalker.Files(dir, "*.lnk"))
         {
-            if (!seen.Add(file.FullName) || BrokenTarget(file.FullName) is not { } target) continue;
+            if (!seen.Add(file.FullName)) continue;
+            var target = Shortcut.GetTarget(file.FullName);
+            bool broken = IsBroken(target);
+            all?.AddInfo(file.FullName, StatusText(target, broken), file.FullName, target);
+            if (!broken) continue;
             group.Entries.Add(new CleanupEntry
             {
                 Key = "shortcut|" + file.FullName,
@@ -75,30 +87,37 @@ public sealed class ShortcutsModule : ICleanerModule
                 Detail = $"Target not found: {target}",
                 FileCount = 1,
                 Tag = new ShortcutFile(file.FullName),
+                TargetPath = target,
             });
         }
         if (!recurse) return;
-        foreach (var sub in FileWalker.Directories(dir)) ScanFolder(sub, recurse, group, seen, ct);
+        foreach (var sub in FileWalker.Directories(dir)) ScanFolder(sub, recurse, group, all, seen, ct);
     }
 
-    /// <summary>Returns the target when it is certainly gone; null when it exists or can't be checked.</summary>
-    public static string? BrokenTarget(string lnkPath)
+    private static string StatusText(string? target, bool broken)
     {
-        var target = Shortcut.GetTarget(lnkPath);
-        if (target is null || target.Length >= MaxCheckableTarget || PathCheck.Check(target) != PathStatus.Missing) return null;
+        if (target is null) return "No file target (Store app, Control Panel item or similar)";
+        if (broken) return "Not found: " + target;
+        return (PathCheck.Check(target) == PathStatus.Exists ? "Found: " : "Can't be checked: ") + target;
+    }
+
+    /// <summary>true when the target is certainly gone; false when it exists or can't be checked.</summary>
+    public static bool IsBroken(string? target)
+    {
+        if (target is null || target.Length >= MaxCheckableTarget || PathCheck.Check(target) != PathStatus.Missing) return false;
         try
         {
             // File.Exists is also false for "access denied"; only a real "not found" counts as broken.
             File.GetAttributes(Environment.ExpandEnvironmentVariables(target));
-            return null;
+            return false;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            return target;
+            return true;
         }
         catch
         {
-            return null;
+            return false;
         }
     }
 
@@ -117,7 +136,7 @@ public sealed class ShortcutsModule : ICleanerModule
                     try
                     {
                         progress?.Report($"Removing shortcut {Path.GetFileName(path)}...");
-                        if (BrokenTarget(path) is null)
+                        if (!IsBroken(Shortcut.GetTarget(path)))
                             throw new InvalidOperationException("Changed since the scan; skipped. Scan again.");
                         BackUp(path, context.BackupDirectory);
                         File.Delete(path);

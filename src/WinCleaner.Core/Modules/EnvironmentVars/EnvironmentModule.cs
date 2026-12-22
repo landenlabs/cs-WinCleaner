@@ -33,7 +33,7 @@ public sealed partial class EnvironmentModule : ICleanerModule
 
     public string Id => "environment";
 
-    public string Title => "Environment Variables";
+    public string Title => "Env Variables";
 
     public string Description => "Duplicate and dead entries in PATH and other path variables, and variables that point to missing folders.";
 

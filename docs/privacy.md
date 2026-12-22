@@ -66,7 +66,7 @@ WinCleaner changes your PC only when you click **Clean selected** and confirm:
 Other buttons open another program only when you click them:
 
 - **Backups** opens the backup folder in Windows File Explorer.
-- **Show in Explorer**, on an item's right-click menu, shows the item in Windows File Explorer.
+- **Show in Explorer**, on an item's right-click menu, shows the item in Windows File Explorer. For shortcuts, **Open shortcut's folder** and **Open target's folder** do the same for the shortcut and for what it points to.
 - **Restart as administrator** restarts WinCleaner with administrator rights after a Windows (UAC)
   prompt.
 - The **landenlabs.com**, **GitHub** and **privacy policy** links in the **About** dialog open those

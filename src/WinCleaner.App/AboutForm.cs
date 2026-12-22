@@ -59,6 +59,7 @@ public sealed class AboutForm : Form
         void AddLink(string caption, string url)
         {
             var link = new LinkLabel { Text = caption, AutoSize = true, UseMnemonic = false, Margin = new Padding(0, 2, 0, 2) };
+            if (Theme.IsDark) link.LinkColor = Color.LightSkyBlue; // the default is dark blue
             link.LinkClicked += (_, _) => OpenUrl(url);
             new ToolTip().SetToolTip(link, url);
             layout.Controls.Add(link, 1, layout.RowCount++);

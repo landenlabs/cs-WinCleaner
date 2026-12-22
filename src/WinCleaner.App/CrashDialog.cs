@@ -50,7 +50,7 @@ public sealed class CrashDialog : Form
         if (savedPath is not null)
         {
             var open = new Button { Text = "&Open folder", AutoSize = true };
-            open.Click += (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{savedPath}\"") { UseShellExecute = true });
+            open.Click += (_, _) => ExplorerWindow.Show(this, savedPath);
             buttons.Controls.Add(open);
         }
 

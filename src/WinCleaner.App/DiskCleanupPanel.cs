@@ -62,7 +62,7 @@ public sealed class DiskCleanupPanel : UserControl
         _summaryLabel = new Label { AutoSize = true, Margin = new Padding(16, 8, 3, 0), UseMnemonic = false, Font = new Font(Font, FontStyle.Bold) };
         bar.Controls.Add(_summaryLabel);
 
-        _list = new ListView
+        _list = new ThemedListView
         {
             Dock = DockStyle.Fill,
             View = View.Details,

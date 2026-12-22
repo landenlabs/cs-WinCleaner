@@ -20,7 +20,7 @@ public sealed class StoreAppsModule : ICleanerModule
 
     public string Id => "storeapps";
 
-    public string Title => "Store App Leftovers";
+    public string Title => "Store Apps";
 
     public string Description => @"Old or uninstalled Microsoft Store app packages left in C:\Program Files\WindowsApps.";
 

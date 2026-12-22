@@ -1,3 +1,5 @@
+using WinCleaner.Core.State;
+
 namespace WinCleaner.App;
 
 internal static class Program
@@ -9,6 +11,8 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
         CrashReporter.Install();
+        var state = AppState.Load();
+        Theme.Apply(state.DarkTheme); // before any window is created
         var previousCrash = CrashReporter.BeginSession();
         if (previousCrash is not null)
         {
@@ -17,7 +21,7 @@ internal static class Program
                 previousCrash, CrashReporter.Save(previousCrash), offerExit: false);
             dlg.ShowDialog();
         }
-        Application.Run(new MainForm());
+        Application.Run(new MainForm(state));
         CrashReporter.EndSession();
         return 0;
     }
