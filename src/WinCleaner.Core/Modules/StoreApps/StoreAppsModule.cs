@@ -28,6 +28,8 @@ public sealed class StoreAppsModule : ICleanerModule
 
     public bool SupportsShowAll => true;
 
+    public string? AdminNote => "all Store app leftovers";
+
     /// <summary>The parts of a package folder name: Name_Version_Architecture_ResourceId_PublisherId.</summary>
     public sealed record PackageFolder(string FullName, string Name, string Version, string Architecture, string ResourceId, string PublisherId)
     {

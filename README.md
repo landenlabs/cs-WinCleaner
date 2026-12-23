@@ -18,13 +18,17 @@ Copyright © 2026 LanDen Labs - Dennis Lang
 ## Description
 
 A Windows cleanup tool in C# / WinForms (.NET 10), in the style of Wise Disk Cleaner and CCleaner.
-Each tab scans one area and lists **cleanup groups** with checkboxes. Select a group to see its items.
+Pick a page in the panel on the left. Each page scans one area and lists **cleanup groups** with checkboxes. Select a group to see its items.
 
 ![Temporary Files tab](screens/temporary-files.png)
 
-| Tab | What it finds |
+A purple dot marks pages where some or all items need administrator rights; point at the page to see which.
+**Ctrl+Tab** and **Ctrl+Shift+Tab** switch pages.
+
+| Page | What it finds |
 | --- | --- |
 | **Temporary Files** | User and Windows temp, error reports, crash dumps, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / VS Code caches, npm / NuGet / pip / Yarn caches |
+| **Chrome Deep Clean** | Traces of browsing in every Chrome profile (also Beta, Canary and Chromium): caches, history, cookies, open tabs, site storage, ad and network records, crash reports, temp files, the taskbar jump list and Prefetch entries. Also clears the DNS, ARP and NetBIOS caches, and lists downloads from the last 6 hours (never removed). Bookmarks, passwords, extensions and settings are kept. Close Chrome first |
 | **Env Variables** | PATH (and PSModulePath, `*PATH`) entries that are duplicated, blank, missing folders, unreachable drives, or user PATH entries already in the System PATH; variables pointing to missing folders |
 | **Store Apps** | Folders in `C:\Program Files\WindowsApps` that no user has installed: old versions left after updates, removed apps, `Deleted` remnants |
 | **Startup & Services** | Run / RunOnce entries and Startup-folder shortcuts whose program is gone, leftover Task Manager startup settings, services and on-demand drivers whose file is missing |
@@ -32,7 +36,7 @@ Each tab scans one area and lists **cleanup groups** with checkboxes. Select a g
 | **Disk Cleanup** | Status only. The same list and sizes Windows Disk Cleanup (`cleanmgr.exe`) shows, read from the handlers registered under `HKLM\...\Explorer\VolumeCaches`. Run as administrator to get the **Clean up system files** list (Windows Update Cleanup, previous installations, upgrade logs, ...). Nothing is deleted here; **Open Disk Cleanup** starts `cleanmgr` for the selected drive |
 | **Taskbar** | List only. Pinned shortcuts and Store apps, open windows, and tray icons of running programs (Windows 11), with name, type, date and path. Click a column header to sort. The date is when a pinned shortcut was created, a Store app was installed or updated, or a running program was started |
 
-Check **Show All** on the Env Variables, Store Apps, Startup & Services and Shortcuts tabs to also list every
+Check **Show All** on the Env Variables, Store Apps, Startup & Services and Shortcuts pages to also list every
 variable and Path entry, installed package, startup program, service, driver and shortcut. These lists are for information only.
 
 ## If something goes wrong
@@ -52,7 +56,7 @@ dotnet build WinCleaner.slnx -c Release
 ```
 
 The app runs as the normal user. Click **Restart as administrator** for Windows temp files, system
-variables, Store leftovers, all-users startup entries and services.
+variables, Store leftovers, all-users startup entries, services, and Chrome's Prefetch entries and the ARP and NetBIOS caches.
 
 ## How it remembers your cleanups
 
@@ -70,6 +74,8 @@ State is saved to `%LocalAppData%\WinCleaner\state.json`:
 
 - Temp files newer than the **Keep temp files newer than** setting (default 24 h) are kept. A file's
   age is based on both its creation and write times. A folder's age is based on its creation time.
+- **Chrome Deep Clean** checks only caches, temp files and network caches by default. History, cookies, sessions
+  and site storage stay unchecked until you choose them. If Chrome is running, you are warned before cleaning.
 - Junctions and symbolic links are never followed.
 - Files that are locked or in use are skipped and reported.
 - Changes to environment variables and startup entries are saved to `.reg` backups first. Removed
@@ -87,13 +93,14 @@ src/WinCleaner.Core/            class library (no UI)
   State/AppState.cs             history, remembered choices, exclusions
   Util/                         FileWalker, PathPattern, PathCheck, RegFile, Shortcut, SystemInfo
   Modules/TempFiles/            TempRuleCatalog (add new locations here), FolderRule, RecycleBinRule
+  Modules/Chrome/               ChromeDeepCleanModule (Chrome traces, DNS / ARP / NetBIOS caches)
   Modules/EnvironmentVars/      EnvironmentModule
   Modules/StoreApps/            StoreAppsModule
   Modules/Startup/              StartupModule (startup entries, services, drivers)
   Modules/Shortcuts/            ShortcutsModule (broken .lnk files)
   Modules/Taskbar/              TaskbarScanner (pins, open windows, tray icons; read-only)
   Modules/DiskCleanup/          DiskCleanupScanner (asks cleanmgr's IEmptyVolumeCache handlers for sizes; never purges)
-src/WinCleaner.App/             WinForms UI: MainForm (toolbar, tabs), ModulePanel (sectioned group list + item list),
+src/WinCleaner.App/             WinForms UI: MainForm (toolbar, pages), NavTree (left navigation), ModulePanel (sectioned group list + item list),
                                 DiskCleanupPanel (read-only Disk Cleanup status tab), TaskbarPanel (read-only sortable list),
                                 SettingsForm, AboutForm, CrashReporter and CrashDialog (error reports),
                                 Theme and ThemedListView (dark and light theme),

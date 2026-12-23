@@ -41,6 +41,8 @@ public sealed partial class EnvironmentModule : ICleanerModule
 
     public bool SupportsShowAll => true;
 
+    public string? AdminNote => "system variables";
+
     private sealed record Variable(EnvScope Scope, string Name, string Value, RegistryValueKind Kind);
 
     /// <summary>Remove one segment of a list variable such as PATH.</summary>

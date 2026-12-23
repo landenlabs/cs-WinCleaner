@@ -215,7 +215,7 @@ public sealed class ModulePanel : UserControl
                 var history = _state.FindHistory(g.Id);
                 var item = new ListViewItem(g.Name) { Tag = g, ToolTipText = g.Description, UseItemStyleForSubItems = true };
                 item.SubItems.Add(g.Category);
-                item.SubItems.Add(Module.ReportsSize ? g.TotalFiles.ToString("N0") : g.Entries.Count.ToString("N0"));
+                item.SubItems.Add(Module.ReportsSize && g.TotalFiles > 0 ? g.TotalFiles.ToString("N0") : g.Entries.Count.ToString("N0"));
                 item.SubItems.Add(Module.ReportsSize ? Format.Bytes(g.IncludedBytes) : "");
                 item.SubItems.Add(g.InfoOnly ? "" : history?.LastCleanedUtc is DateTime last
                     ? $"{last.ToLocalTime():g} ({history.TimesCleaned}x)"

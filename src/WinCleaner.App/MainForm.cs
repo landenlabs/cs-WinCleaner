@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using WinCleaner.Core;
+using WinCleaner.Core.Modules.Chrome;
 using WinCleaner.Core.Modules.EnvironmentVars;
 using WinCleaner.Core.Modules.Shortcuts;
 using WinCleaner.Core.Modules.Startup;
@@ -22,7 +23,11 @@ public sealed class MainForm : Form
 
     private readonly AppState _state;
     private readonly bool _elevated = SystemInfo.IsElevated();
-    private readonly TabControl _tabs;
+    private readonly NavTree _nav;
+    private readonly Panel _pageHost = new() { Dock = DockStyle.Fill };
+    private readonly Dictionary<NavPage, Panel> _pages = [];
+    private readonly Label _adminLegend;
+    private readonly ToolStripButton _elevateButton;
     private readonly List<ModulePanel> _panels = [];
     private readonly DiskCleanupPanel _diskCleanupPanel;
     private readonly TaskbarPanel _taskbarPanel = new();
@@ -38,6 +43,7 @@ public sealed class MainForm : Form
     private readonly List<ToolStripItem> _busyDisabled = [];
 
     private CancellationTokenSource? _cts;
+    private bool _shown;
 
     public MainForm(AppState state)
     {
@@ -52,8 +58,8 @@ public sealed class MainForm : Form
 
         // Toolbar
         var tools = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(6, 2, 6, 2), ImageScalingSize = new Size(20, 20) };
-        _scanButton = new ToolStripButton("Scan", null, async (_, _) => await ScanCurrentAsync()) { ToolTipText = "Scan the current tab (F5)" };
-        _scanAllButton = new ToolStripButton("Scan all", null, async (_, _) => await ScanAllAsync()) { ToolTipText = "Scan every tab" };
+        _scanButton = new ToolStripButton("Scan", null, async (_, _) => await ScanCurrentAsync()) { ToolTipText = "Scan the current page (F5)" };
+        _scanAllButton = new ToolStripButton("Scan all", null, async (_, _) => await ScanAllAsync()) { ToolTipText = "Scan every page" };
         _cleanButton = new ToolStripButton("Clean selected", null, async (_, _) => await CleanAsync()) { Font = new Font(Font, FontStyle.Bold) };
         _cancelButton = new ToolStripButton("Cancel", null, (_, _) => _cts?.Cancel()) { Enabled = false };
         var selectAll = new ToolStripButton("Select all", null, (_, _) => CurrentPanel?.SetAllChecked(true));
@@ -76,7 +82,7 @@ public sealed class MainForm : Form
         {
             Alignment = ToolStripItemAlignment.Right,
             Visible = !_elevated,
-            ToolTipText = "Needed for Windows temp files, system variables, Store leftovers and services",
+            ToolTipText = "Needed for some or all items on the pages with a purple dot",
         };
 
         var settings = new ToolStripButton("Settings", null, async (_, _) => await ShowSettingsAsync())
@@ -99,6 +105,7 @@ public sealed class MainForm : Form
         {
             _state.DarkTheme = !_state.DarkTheme;
             Theme.Switch(this, _state.DarkTheme);
+            UpdateAdminColors();
             SaveState();
         })
         {
@@ -115,40 +122,48 @@ public sealed class MainForm : Form
         ]);
         _busyDisabled.AddRange([_scanButton, _scanAllButton, _cleanButton, selectAll, selectNone, _ageCombo, elevate, settings]);
 
-        // Tabs, one per module. Add new modules here.
-        _tabs = new ThemedTabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
-        ICleanerModule[] modules = [new TempFilesModule(), new EnvironmentModule(), new StoreAppsModule(), new StartupModule(), new ShortcutsModule()];
+        // One page per module. Add new modules here.
+        ICleanerModule[] modules =
+        [
+            new TempFilesModule(), new ChromeDeepCleanModule(), new EnvironmentModule(), new StoreAppsModule(), new StartupModule(), new ShortcutsModule(),
+        ];
         foreach (var module in modules)
         {
             var panel = new ModulePanel(module, _state);
             panel.SelectionChanged += (_, _) => UpdateSelectionLabel();
             panel.ShowAllChanged += async (_, _) => await ScanAsync(panel);
             _panels.Add(panel);
-            var page = new TabPage(module.Title.Replace("&", "&&")) { Padding = new Padding(4), Tag = panel };
-            page.Controls.Add(panel);
-            _tabs.TabPages.Add(page);
         }
 
-        // Read-only status tab: what Windows Disk Cleanup (cleanmgr.exe) would remove.
+        // Read-only status page: what Windows Disk Cleanup (cleanmgr.exe) would remove.
         _diskCleanupPanel = new DiskCleanupPanel(_elevated);
         _diskCleanupPanel.DriveChanged += async (_, _) => await ScanDiskCleanupAsync();
-        var dcPage = new TabPage("Disk Cleanup") { Padding = new Padding(4), Tag = _diskCleanupPanel };
-        dcPage.Controls.Add(_diskCleanupPanel);
-        _tabs.TabPages.Add(dcPage);
 
-        // Read-only list of what is on the taskbar.
-        var taskbarPage = new TabPage("Taskbar") { Padding = new Padding(4), Tag = _taskbarPanel };
-        taskbarPage.Controls.Add(_taskbarPanel);
-        _tabs.TabPages.Add(taskbarPage);
-
-        _tabs.SelectedIndexChanged += async (_, _) =>
+        // Navigation on the left, the current page on the right.
+        _nav = new NavTree(_elevated) { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 10F) };
+        _nav.AddCategory("Clean", [.. _panels.Select(p => new NavPage(p.Module.Title, p, p.Module.AdminNote))]);
+        _nav.AddCategory("Status",
+            new NavPage("Disk Cleanup", _diskCleanupPanel, "the \"Clean up system files\" list"),
+            new NavPage("Taskbar", _taskbarPanel, null)); // read-only list of what is on the taskbar
+        _adminLegend = new Label
         {
+            Dock = DockStyle.Bottom, Height = LogicalToDeviceUnits(30), TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(LogicalToDeviceUnits(6), 0, 0, 0), Text = "\u25CF Needs administrator",
+        };
+        var navPanel = new Panel { Dock = DockStyle.Left, Width = LogicalToDeviceUnits(220) };
+        navPanel.Controls.Add(_nav);
+        navPanel.Controls.Add(_adminLegend);
+        _elevateButton = elevate;
+
+        _nav.PageChanged += async (_, _) =>
+        {
+            ShowCurrentPage();
             UpdateSelectionLabel();
             _cleanButton.Enabled = _cts is null && CurrentPanel is not null;
-            if (_cts is not null) return;
+            if (_cts is not null || !_shown) return;
             if (CurrentPanel is { HasScanned: false } p) await ScanAsync(p);
-            else if (OnDiskCleanupTab && !_diskCleanupPanel.HasScanned) await ScanDiskCleanupAsync();
-            else if (OnTaskbarTab && !_taskbarPanel.HasScanned) await ScanTaskbarAsync();
+            else if (OnDiskCleanupPage && !_diskCleanupPanel.HasScanned) await ScanDiskCleanupAsync();
+            else if (OnTaskbarPage && !_taskbarPanel.HasScanned) await ScanTaskbarAsync();
         };
 
         // Status bar
@@ -158,7 +173,8 @@ public sealed class MainForm : Form
         _progressBar = new ToolStripProgressBar { Style = ProgressBarStyle.Marquee, Visible = false, Width = 160 };
         status.Items.AddRange([_statusLabel, _progressBar, _selectionLabel]);
 
-        Controls.Add(_tabs);
+        Controls.Add(_pageHost);
+        Controls.Add(navPanel);
         Controls.Add(tools);
         Controls.Add(status);
 
@@ -167,19 +183,57 @@ public sealed class MainForm : Form
         {
             if (e.KeyCode == Keys.F5 && _cts is null) await ScanCurrentAsync();
             else if (e.KeyCode == Keys.F1) about.PerformClick();
+            else if (e.KeyCode == Keys.Tab && e.Control)
+            {
+                e.Handled = e.SuppressKeyPress = true;
+                _nav.MovePage(e.Shift ? -1 : 1);
+            }
         };
-        Shown += async (_, _) => await ScanAsync(CurrentPanel);
+        _nav.SelectFirstPage(); // raises no event until the window exists
+        ShowCurrentPage();
+        Shown += async (_, _) =>
+        {
+            _shown = true;
+            await ScanAsync(CurrentPanel);
+        };
         FormClosing += OnClosing;
     }
 
-    private ModulePanel? CurrentPanel => _tabs.SelectedTab?.Tag as ModulePanel;
+    private ModulePanel? CurrentPanel => _nav.CurrentPage?.Content as ModulePanel;
 
-    private bool OnDiskCleanupTab => _tabs.SelectedTab?.Tag == _diskCleanupPanel;
+    private bool OnDiskCleanupPage => _nav.CurrentPage?.Content == _diskCleanupPanel;
 
-    private bool OnTaskbarTab => _tabs.SelectedTab?.Tag == _taskbarPanel;
+    private bool OnTaskbarPage => _nav.CurrentPage?.Content == _taskbarPanel;
+
+    private void ShowCurrentPage()
+    {
+        if (_nav.CurrentPage is not { } current) return;
+        if (!_pages.TryGetValue(current, out var page))
+        {
+            page = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4), Visible = false };
+            page.Controls.Add(current.Content);
+            _pages.Add(current, page);
+            _pageHost.Controls.Add(page);
+        }
+        // Hidden pages aren't laid out. Size this one first, because its panel places its splitter when it loads.
+        page.Bounds = _pageHost.ClientRectangle;
+        page.Visible = true;
+        foreach (var other in _pages.Values)
+        {
+            if (other != page) other.Visible = false;
+        }
+        UpdateAdminColors();
+    }
+
+    /// <summary>Colors the legend, and the restart button while the current page needs administrator rights.</summary>
+    private void UpdateAdminColors()
+    {
+        _adminLegend.ForeColor = Theme.AdminAccent;
+        _elevateButton.ForeColor = _nav.CurrentPage?.AdminNote is null ? Color.Empty : Theme.AdminAccent;
+    }
 
     private Task ScanCurrentAsync() =>
-        OnDiskCleanupTab ? ScanDiskCleanupAsync() : OnTaskbarTab ? ScanTaskbarAsync() : ScanAsync(CurrentPanel);
+        OnDiskCleanupPage ? ScanDiskCleanupAsync() : OnTaskbarPage ? ScanTaskbarAsync() : ScanAsync(CurrentPanel);
 
     private async Task ShowSettingsAsync()
     {
@@ -276,7 +330,7 @@ public sealed class MainForm : Form
         foreach (var item in _busyDisabled) item.Enabled = !busy;
         foreach (var panel in _panels) panel.SetBusy(busy);
         CrashReporter.SetActivity(busy && text is not null ? text : "Idle");
-        _cleanButton.Enabled = !busy && CurrentPanel is not null; // the other tabs are status only
+        _cleanButton.Enabled = !busy && CurrentPanel is not null; // the other pages are status only
         _cancelButton.Enabled = busy;
         _progressBar.Visible = busy;
         UseWaitCursor = busy;
@@ -397,7 +451,7 @@ public sealed class MainForm : Form
         {
             var items = g.Entries.Count(e => e.Included);
             sb.Append("  - ").Append(g.Name).Append(": ");
-            sb.AppendLine(module.ReportsSize ? $"{Format.Bytes(g.IncludedBytes)} ({g.IncludedFiles:N0} files)" : $"{items} item(s)");
+            sb.AppendLine(module.ReportsSize && g.IncludedFiles > 0 ? $"{Format.Bytes(g.IncludedBytes)} ({g.IncludedFiles:N0} files)" : $"{items} item(s)");
         }
         sb.AppendLine();
 
@@ -412,7 +466,10 @@ public sealed class MainForm : Form
                 ? $"A copy of each shortcut is saved in {SystemInfo.BackupDirectory}."
                 : $"A .reg backup of every change is saved in {SystemInfo.BackupDirectory}.");
 
-        var icon = groups.Any(g => g.Risk == RiskLevel.High) ? MessageBoxIcon.Warning : MessageBoxIcon.Question;
+        var warning = module.GetCleanWarning(groups);
+        if (warning is not null) sb.AppendLine().AppendLine(warning);
+
+        var icon = warning is not null || groups.Any(g => g.Risk == RiskLevel.High) ? MessageBoxIcon.Warning : MessageBoxIcon.Question;
         return MessageBox.Show(this, sb.ToString(), "Confirm cleanup", MessageBoxButtons.OKCancel, icon, MessageBoxDefaultButton.Button2) == DialogResult.OK;
     }
 

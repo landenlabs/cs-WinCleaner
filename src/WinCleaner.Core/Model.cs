@@ -150,6 +150,12 @@ public interface ICleanerModule
     /// <summary>true when the module can list every item, not only the ones to clean.</summary>
     bool SupportsShowAll => false;
 
+    /// <summary>What in this module needs administrator rights, or null when nothing does. Marks the page in the navigation panel.</summary>
+    string? AdminNote => null;
+
+    /// <summary>Something to warn about before cleaning these groups, such as a program that must be closed first.</summary>
+    string? GetCleanWarning(IReadOnlyList<CleanupGroup> groups) => null;
+
     Task<IReadOnlyList<CleanupGroup>> ScanAsync(CleanerContext context, IProgress<string>? progress, CancellationToken ct);
 
     /// <summary>Cleans the included entries of the given groups. Returns a result for each group id.</summary>

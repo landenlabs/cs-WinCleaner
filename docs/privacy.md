@@ -4,7 +4,7 @@ title: Privacy Policy
 
 # WinCleaner Privacy Policy
 
-**Effective date:** December 21, 2026
+**Effective date:** December 23, 2026
 **Publisher:** LanDen Labs
 
 WinCleaner is a free Windows desktop utility that finds and removes temporary files, broken
@@ -28,6 +28,10 @@ To find what can be cleaned, WinCleaner reads, locally:
 - **Temporary and cache folders** (Windows and user temp, crash dumps, logs, the Recycle Bin, and
   browser, Teams, VS Code, npm, NuGet, pip and Yarn caches): file and folder **names**, **sizes**,
   **attributes** and **dates**.
+- **Google Chrome and Chromium data folders**: the names, sizes and dates of the files that hold caches, history,
+  cookies, sessions and site data. The history, cookies and site data themselves are **not opened**. WinCleaner reads
+  two Chrome settings files, `Local State` and `Preferences`, only for profile names and download folders.
+- **Recent downloads**: names, sizes and dates of files added to your download folders in the last 6 hours.
 - **Environment variables** (user and system), such as `PATH`, to find duplicate, blank or missing
   entries.
 - **Installed Microsoft Store packages**, from Windows' package lists and the AppX registry, and the
@@ -41,7 +45,7 @@ To find what can be cleaned, WinCleaner reads, locally:
   program path and start time of the programs they belong to. This list is only shown, never saved.
 
 The app **does not open or read the contents of your documents or other files**. It looks only at
-names, sizes, attributes, dates and shortcut targets. What it finds is shown in the app and is **not
+names, sizes, attributes, dates, shortcut targets and the two Chrome settings files above. What it finds is shown in the app and is **not
 sent to LanDen Labs or anyone else**.
 
 ## Network activity
@@ -56,6 +60,9 @@ WinCleaner changes your PC only when you click **Clean selected** and confirm:
 
 - **Temporary files** are deleted directly and **do not go to the Recycle Bin**. Emptying the
   Recycle Bin removes its contents for good.
+- **Chrome traces** you select are deleted directly, with no backup. Removing cookies or site storage signs you out of
+  websites. Chrome sync and your Google account are not changed.
+- The **DNS, ARP and NetBIOS caches** are cleared with the Windows tools `ipconfig`, `netsh` and `nbtstat`.
 - **Environment variable** and **startup entry** changes are saved to `.reg` backup files first.
   Removed startup shortcuts are copied to the backup folder.
 - **Broken shortcuts** are copied to the backup folder before they are deleted.

@@ -18,6 +18,15 @@ internal static class Theme
     /// <summary>Text color of broken and high-risk rows.</summary>
     public static Color Danger => DangerColor(IsDark);
 
+    /// <summary>Bar next to the current page in the navigation panel.</summary>
+    public static Color Accent => IsDark ? Color.LightSkyBlue : Color.FromArgb(0, 95, 184);
+
+    /// <summary>Background of the current page in the navigation panel.</summary>
+    public static Color NavSelection => IsDark ? Color.FromArgb(62, 62, 66) : Color.FromArgb(214, 230, 245);
+
+    /// <summary>Purple mark for things that need administrator rights; the same colors as B4-Browse.</summary>
+    public static Color AdminAccent => IsDark ? Color.FromArgb(224, 138, 216) : Color.FromArgb(176, 37, 140);
+
     /// <summary>The half-black, half-white circle for the toolbar button; it suits both themes.</summary>
     public static Image LoadToggleImage()
     {
@@ -57,7 +66,12 @@ internal static class Theme
             if (c is ListView list) UpdateList(list, oldDanger);
             else if (!c.IsHandleCreated) continue;
             else if (c is ComboBox) RecreateHandle(c); // picks its native theme on creation
-            else if (c is TabControl) _ = SetWindowTheme(c.Handle, null, IsDark ? "DarkMode::FileExplorerBannerContainer" : null); // as WinForms does
+            else if (c is NavTree)
+            {
+                c.BackColor = SystemColors.Control; // sends the new colors to the native control
+                c.ForeColor = SystemColors.ControlText;
+                _ = SetWindowTheme(c.Handle, IsDark ? "DarkMode_Explorer" : "Explorer", null);
+            }
         }
     }
 

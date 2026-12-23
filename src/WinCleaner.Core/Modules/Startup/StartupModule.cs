@@ -27,6 +27,8 @@ public sealed class StartupModule : ICleanerModule
 
     public bool SupportsShowAll => true;
 
+    public string? AdminNote => "services, drivers and all-users startup entries";
+
     /// <summary>A value in a Run / RunOnce / StartupApproved key.</summary>
     public sealed record RegistryValueTarget(RegistryHive Hive, string KeyPath, string ValueName, string Value);
 

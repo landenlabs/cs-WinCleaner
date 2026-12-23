@@ -17,6 +17,8 @@ public sealed class TempFilesModule : ICleanerModule
 
     public bool ReportsSize => true;
 
+    public string? AdminNote => "Windows temp files, Prefetch, Windows Update caches and logs";
+
     public Task<IReadOnlyList<CleanupGroup>> ScanAsync(CleanerContext context, IProgress<string>? progress, CancellationToken ct) =>
         Task.Run<IReadOnlyList<CleanupGroup>>(() =>
         {

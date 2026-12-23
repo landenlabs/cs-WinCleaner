@@ -21,6 +21,8 @@ public sealed class ShortcutsModule : ICleanerModule
 
     public bool SupportsShowAll => true;
 
+    public string? AdminNote => "shortcuts on the public desktop";
+
     private sealed record ShortcutFile(string Path);
 
     public Task<IReadOnlyList<CleanupGroup>> ScanAsync(CleanerContext context, IProgress<string>? progress, CancellationToken ct) =>
