@@ -183,6 +183,13 @@ public static class TempRuleCatalog
                 Roots = [@"%LocalAppData%\NuGet\v3-cache", @"%LocalAppData%\NuGet\plugins-cache"],
                 Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
             },
+            new NuGetPackagesRule
+            {
+                Id = "dev.nugetpackages", Name = "NuGet packages unused for 90 days", Category = Dev,
+                Description = "Package versions in NuGet's global packages folder that nothing has read for 90 days. " +
+                              "A project that needs one downloads it again on restore. Packages from local folders are kept.",
+                Risk = RiskLevel.Medium,
+            },
             new FolderRule
             {
                 Id = "dev.pip", Name = "pip cache", Category = Dev,

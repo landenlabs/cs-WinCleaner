@@ -27,7 +27,7 @@ A purple dot marks pages where some or all items need administrator rights; poin
 
 | Page | What it finds |
 | --- | --- |
-| **Temporary Files** | User and Windows temp, error reports, crash dumps, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / Slack / VS Code caches, npm / NuGet / pip / Yarn / Gradle caches, JetBrains and Android Studio caches |
+| **Temporary Files** | User and Windows temp, error reports, crash dumps, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / Slack / VS Code caches, npm / NuGet / pip / Yarn / Gradle caches, NuGet packages unused for 90 days, JetBrains and Android Studio caches |
 | **Chrome Deep Clean** | Traces of browsing in every Chrome profile (also Beta, Canary and Chromium): caches, history, cookies, open tabs, site storage, ad and network records, crash reports, temp files, the taskbar jump list and Prefetch entries. Also clears the DNS, ARP and NetBIOS caches, and lists downloads from the last 6 hours (never removed). Bookmarks, passwords, extensions and settings are kept. Close Chrome first |
 | **Env Variables** | PATH (and PSModulePath, `*PATH`) entries that are duplicated, blank, missing folders, unreachable drives, or user PATH entries already in the System PATH; variables pointing to missing folders |
 | **Store Apps** | Folders in `C:\Program Files\WindowsApps` that no user has installed: old versions left after updates, removed apps, `Deleted` remnants |
@@ -77,6 +77,8 @@ State is saved to `%LocalAppData%\WinCleaner\state.json`:
   age is based on both its creation and write times. A folder's age is based on its creation time.
 - **Chrome Deep Clean** checks only caches, temp files and network caches by default. History, cookies, sessions
   and site storage stay unchecked until you choose them. If Chrome is running, you are warned before cleaning.
+- A NuGet package version is offered only when none of its files was created or read in the last 90 days and it came
+  from a web source. If Windows doesn't record last access times (`fsutil behavior query disablelastaccess`), none are offered.
 - Junctions and symbolic links are never followed.
 - Files that are locked or in use are skipped and reported.
 - Changes to environment variables and startup entries are saved to `.reg` backups first. Removed
@@ -93,7 +95,7 @@ src/WinCleaner.Core/            class library (no UI)
   Model.cs                      ICleanerModule, CleanupGroup, CleanupEntry, CleanResult
   State/AppState.cs             history, remembered choices, exclusions
   Util/                         FileWalker, PathPattern, PathCheck, RegFile, Shortcut, SystemInfo
-  Modules/TempFiles/            TempRuleCatalog (add new locations here), FolderRule, RecycleBinRule
+  Modules/TempFiles/            TempRuleCatalog (add new locations here), FolderRule, RecycleBinRule, NuGetPackagesRule
   Modules/Chrome/               ChromeDeepCleanModule (Chrome traces, DNS / ARP / NetBIOS caches)
   Modules/EnvironmentVars/      EnvironmentModule
   Modules/StoreApps/            StoreAppsModule
