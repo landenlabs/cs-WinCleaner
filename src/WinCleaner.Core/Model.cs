@@ -153,6 +153,9 @@ public interface ICleanerModule
     /// <summary>true when the module can list every item, not only the ones to clean.</summary>
     bool SupportsShowAll => false;
 
+    /// <summary>true when the module only lists things and never cleans. Its page goes under "Status".</summary>
+    bool ReportOnly => false;
+
     /// <summary>What in this module needs administrator rights, or null when nothing does. Marks the page in the navigation panel.</summary>
     string? AdminNote => null;
 

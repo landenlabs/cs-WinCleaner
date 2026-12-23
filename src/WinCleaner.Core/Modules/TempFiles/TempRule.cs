@@ -61,6 +61,15 @@ public sealed class FolderRule : TempRule
     /// <summary>Overrides the minimum file age setting. Use <see cref="TimeSpan.Zero"/> for caches.</summary>
     public TimeSpan? MinAge { get; init; }
 
+    /// <summary>
+    /// Names of folders directly under a root that are kept whole while any file in them is in use. For programs that
+    /// unpack themselves and read the files later: most of those files aren't locked, so their age alone would not save them.
+    /// </summary>
+    public string[] KeepWholeWhenInUse { get; init; } = [];
+
+    private bool MustKeepWhole(DirectoryInfo dir, CancellationToken ct) =>
+        KeepWholeWhenInUse.Any(p => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(p, dir.Name)) && FileWalker.HasFileInUse(dir, ct);
+
     private sealed record Target(string Path, bool IsFile, bool IsRoot);
 
     private DateTime Cutoff(CleanerContext ctx) => DateTime.UtcNow - (MinAge ?? ctx.MinFileAge);
@@ -122,6 +131,7 @@ public sealed class FolderRule : TempRule
                     // Also offer old folders that contain nothing but empty folders.
                     bool emptyLeftover = files == 0 && FileWalker.IsFolderOldEnough(dir, cutoff) && FileWalker.IsTreeEmpty(dir);
                     if (files == 0 && !emptyLeftover) continue;
+                    if (MustKeepWhole(dir, ct)) continue;
                     group.Entries.Add(new CleanupEntry
                     {
                         Key = dir.FullName,
@@ -158,7 +168,7 @@ public sealed class FolderRule : TempRule
             else
             {
                 var d = new DirectoryInfo(t.Path);
-                if (d.Exists && !FileWalker.IsReparsePoint(d))
+                if (d.Exists && !FileWalker.IsReparsePoint(d) && !MustKeepWhole(d, ct))
                 {
                     FileWalker.DeleteTree(d, FilePattern, Recurse, cutoff, removeSelf: !t.IsRoot, result, ct);
                     d.Refresh();

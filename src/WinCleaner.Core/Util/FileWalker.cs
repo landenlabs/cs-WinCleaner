@@ -132,6 +132,32 @@ public static class FileWalker
         }
     }
 
+    /// <summary>
+    /// True when a program is running from a folder or has a file in it open. Loaded DLLs can't be opened for
+    /// writing, so one is enough to tell. A file we have no access to counts as in use.
+    /// </summary>
+    public static bool HasFileInUse(DirectoryInfo dir, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        foreach (var f in Files(dir, "*"))
+        {
+            if (IsReparsePoint(f) || f.IsReadOnly) continue; // read-only files can't be opened for writing at all
+            try
+            {
+                using var stream = f.Open(FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (FileNotFoundException)
+            {
+                // Vanished while checking.
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+        return Directories(dir).Any(d => HasFileInUse(d, ct));
+    }
+
     public static bool TryDeleteFile(FileInfo f, CleanResult result)
     {
         try

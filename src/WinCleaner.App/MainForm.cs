@@ -6,6 +6,7 @@ using WinCleaner.Core.Modules.BuildOutput;
 using WinCleaner.Core.Modules.Chrome;
 using WinCleaner.Core.Modules.EnvironmentVars;
 using WinCleaner.Core.Modules.IdeVersions;
+using WinCleaner.Core.Modules.PythonInstalls;
 using WinCleaner.Core.Modules.Shortcuts;
 using WinCleaner.Core.Modules.Startup;
 using WinCleaner.Core.Modules.StoreApps;
@@ -128,7 +129,7 @@ public sealed class MainForm : Form
         ICleanerModule[] modules =
         [
             new TempFilesModule(), new ChromeDeepCleanModule(), new EnvironmentModule(), new StoreAppsModule(), new StartupModule(), new ShortcutsModule(),
-            new IdeVersionsModule(), new BuildOutputModule(),
+            new IdeVersionsModule(), new PythonInstallsModule(), new BuildOutputModule(),
         ];
         foreach (var module in modules)
         {
@@ -144,10 +145,13 @@ public sealed class MainForm : Form
 
         // Navigation on the left, the current page on the right.
         _nav = new NavTree(_elevated) { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 10F) };
-        _nav.AddCategory("Clean", [.. _panels.Select(p => new NavPage(p.Module.Title, p, p.Module.AdminNote))]);
+        _nav.AddCategory("Clean", [.. _panels.Where(p => !p.Module.ReportOnly).Select(p => new NavPage(p.Module.Title, p, p.Module.AdminNote))]);
         _nav.AddCategory("Status",
+        [
             new NavPage("Disk Cleanup", _diskCleanupPanel, "the \"Clean up system files\" list"),
-            new NavPage("Taskbar", _taskbarPanel, null)); // read-only list of what is on the taskbar
+            new NavPage("Taskbar", _taskbarPanel, null), // read-only list of what is on the taskbar
+            .. _panels.Where(p => p.Module.ReportOnly).Select(p => new NavPage(p.Module.Title, p, p.Module.AdminNote)),
+        ]);
         _adminLegend = new Label
         {
             Dock = DockStyle.Bottom, Height = LogicalToDeviceUnits(30), TextAlign = ContentAlignment.MiddleLeft,
@@ -162,7 +166,7 @@ public sealed class MainForm : Form
         {
             ShowCurrentPage();
             UpdateSelectionLabel();
-            _cleanButton.Enabled = _cts is null && CurrentPanel is not null;
+            _cleanButton.Enabled = _cts is null && CurrentPanel is { Module.ReportOnly: false };
             if (_cts is not null || !_shown) return;
             if (CurrentPanel is { HasScanned: false } p) await ScanAsync(p);
             else if (OnDiskCleanupPage && !_diskCleanupPanel.HasScanned) await ScanDiskCleanupAsync();
@@ -245,7 +249,7 @@ public sealed class MainForm : Form
             if (dlg.ShowDialog(this) != DialogResult.OK) return;
         }
         SaveState();
-        foreach (var panel in _panels.Where(p => p.Module is ShortcutsModule or BuildOutputModule))
+        foreach (var panel in _panels.Where(p => p.Module is ShortcutsModule or BuildOutputModule or PythonInstallsModule))
         {
             panel.InvalidateScan();
             if (CurrentPanel == panel) await ScanAsync(panel);
@@ -336,7 +340,7 @@ public sealed class MainForm : Form
         foreach (var item in _busyDisabled) item.Enabled = !busy;
         foreach (var panel in _panels) panel.SetBusy(busy);
         CrashReporter.SetActivity(busy && text is not null ? text : "Idle");
-        _cleanButton.Enabled = !busy && CurrentPanel is not null; // the other pages are status only
+        _cleanButton.Enabled = !busy && CurrentPanel is { Module.ReportOnly: false }; // the other pages are status only
         _cancelButton.Enabled = busy;
         _progressBar.Visible = busy;
         UseWaitCursor = busy;
@@ -355,7 +359,9 @@ public sealed class MainForm : Form
             var groups = await panel.Module.ScanAsync(NewContext(panel), progress, _cts.Token);
             panel.SetGroups(groups);
             var found = groups.Where(g => g.Entries.Count > 0 && !g.InfoOnly).ToList();
-            _statusLabel.Text = panel.Module.ReportsSize
+            _statusLabel.Text = panel.Module.ReportOnly
+                ? $"{panel.Module.Title}: listed {groups.Sum(g => g.Entries.Count)} items ({sw.Elapsed.TotalSeconds:0.0} s)"
+                : panel.Module.ReportsSize
                 ? $"{panel.Module.Title}: found {Format.Bytes(found.Sum(g => g.TotalBytes))} in {found.Count} groups ({sw.Elapsed.TotalSeconds:0.0} s)"
                 : $"{panel.Module.Title}: found {found.Sum(g => g.Entries.Count)} items in {found.Count} groups ({sw.Elapsed.TotalSeconds:0.0} s)";
         }

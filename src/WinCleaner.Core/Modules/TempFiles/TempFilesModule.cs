@@ -27,6 +27,7 @@ public sealed class TempFilesModule : ICleanerModule
 
         var apps = new List<(string, string)>();
         if (Selected("dev.ide")) apps.AddRange(RunningApps.Ides);
+        if (Selected("dev.visualstudio")) apps.Add(("devenv", "Visual Studio"));
         if (Selected("app.slack")) apps.Add(("slack", "Slack"));
         if (Selected("app.teams2")) apps.Add(("ms-teams", "Microsoft Teams"));
         var warnings = new List<string>();

@@ -10,6 +10,9 @@ public static class TempRuleCatalog
     private const string Apps = "Applications";
     private const string Dev = "Developer tools";
 
+    /// <summary>Folders that single-file PyInstaller programs unpack to and run from.</summary>
+    private static readonly string[] SelfExtracting = ["_MEI*"];
+
     public static IReadOnlyList<TempRule> CreateDefault()
     {
         var rules = new List<TempRule>
@@ -18,13 +21,13 @@ public static class TempRuleCatalog
             {
                 Id = "win.usertemp", Name = "User temporary files", Category = System,
                 Description = "Files in your %TEMP% folder that programs left behind. Files newer than the minimum age are kept.",
-                Roots = [@"%TEMP%"], DefaultChecked = true,
+                Roots = [@"%TEMP%"], DefaultChecked = true, KeepWholeWhenInUse = SelfExtracting,
             },
             new FolderRule
             {
                 Id = "win.systemtemp", Name = "Windows temporary files", Category = System,
                 Description = "Files in C:\\Windows\\Temp left behind by installers and services.",
-                Roots = [@"%SystemRoot%\Temp"], DefaultChecked = true, RequiresAdmin = true,
+                Roots = [@"%SystemRoot%\Temp"], DefaultChecked = true, RequiresAdmin = true, KeepWholeWhenInUse = SelfExtracting,
             },
             new FolderRule
             {
@@ -172,6 +175,19 @@ public static class TempRuleCatalog
 
             new FolderRule
             {
+                Id = "dev.visualstudio", Name = "Visual Studio caches", Category = Dev,
+                Description = "Visual Studio's component, code analysis and web page caches. It makes them again, so the next start is slower. " +
+                              "Settings, extensions and sign-ins are not touched. Close Visual Studio first.",
+                Roots =
+                [
+                    @"%LocalAppData%\Microsoft\VisualStudio\*\ComponentModelCache", @"%LocalAppData%\Microsoft\VisualStudio\Roslyn\Cache",
+                    .. WebCaches(@"%LocalAppData%\Microsoft\VisualStudio\WebView2Cache\*\EBWebView\*"),
+                    .. WebCaches(@"%LocalAppData%\Microsoft\VisualStudio\WebView2Cache\*\EBWebView"),
+                ],
+                Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
                 Id = "dev.npm", Name = "npm cache", Category = Dev,
                 Description = "Downloaded npm packages. They are downloaded again when needed.",
                 Roots = [@"%LocalAppData%\npm-cache\_cacache"], Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
@@ -193,7 +209,24 @@ public static class TempRuleCatalog
             new FolderRule
             {
                 Id = "dev.pip", Name = "pip cache", Category = Dev,
-                Roots = [@"%LocalAppData%\pip\cache"], Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+                Description = "Downloaded Python packages. They are downloaded or built again when needed.",
+                Roots =
+                [
+                    @"%LocalAppData%\pip\cache",
+                    @"%LocalAppData%\Packages\PythonSoftwareFoundation.Python.*\LocalCache\Local\pip\cache", // Store version
+                ],
+                Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "dev.pyinstaller", Name = "PyInstaller cache", Category = Dev,
+                Description = "Files PyInstaller prepared for earlier builds. The next build makes them again.",
+                Roots =
+                [
+                    @"%LocalAppData%\pyinstaller",
+                    @"%LocalAppData%\Packages\PythonSoftwareFoundation.Python.*\LocalCache\Local\pyinstaller", // Store version
+                ],
+                Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
             },
             new FolderRule
             {

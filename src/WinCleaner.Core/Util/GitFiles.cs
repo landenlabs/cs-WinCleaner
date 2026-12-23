@@ -18,15 +18,16 @@ public enum GitStatus
     Unknown,
 }
 
-/// <summary>Tells whether folders hold files that are under version control. Reads each repository once.</summary>
+/// <summary>Tells whether files are, or folders hold files that are under version control. Reads each repository once.</summary>
 public sealed class GitFiles
 {
-    /// <summary>For each repository: every folder with tracked files below it, or null when git failed.</summary>
+    /// <summary>For each repository: every tracked file and every folder with one below it, or null when git failed.</summary>
     private readonly Dictionary<string, HashSet<string>?> _repositories = new(StringComparer.OrdinalIgnoreCase);
 
-    public GitStatus Check(DirectoryInfo folder)
+    /// <param name="item">A file or a folder.</param>
+    public GitStatus Check(FileSystemInfo item)
     {
-        var repository = folder.Parent;
+        var repository = item is FileInfo file ? file.Directory : ((DirectoryInfo)item).Parent;
         while (repository is not null && !Path.Exists(Path.Combine(repository.FullName, ".git"))) repository = repository.Parent; // .git may be a file
         if (repository is null) return GitStatus.NoRepository;
 
@@ -36,7 +37,7 @@ public sealed class GitFiles
             _repositories.Add(repository.FullName, tracked);
         }
         if (tracked is null) return GitStatus.Unknown;
-        var relative = Path.GetRelativePath(repository.FullName, folder.FullName).Replace('\\', '/');
+        var relative = Path.GetRelativePath(repository.FullName, item.FullName).Replace('\\', '/');
         return tracked.Contains(relative) ? GitStatus.Tracked : GitStatus.Untracked;
     }
 

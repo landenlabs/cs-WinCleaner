@@ -27,15 +27,16 @@ A purple dot marks pages where some or all items need administrator rights; poin
 
 | Page | What it finds |
 | --- | --- |
-| **Temporary Files** | User and Windows temp, error reports, crash dumps, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / Slack / VS Code caches, npm / NuGet / pip / Yarn / Gradle caches, NuGet packages unused for 90 days, JetBrains and Android Studio caches |
+| **Temporary Files** | User and Windows temp, error reports, crash dumps, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / Slack / VS Code caches, npm / NuGet / pip (also of Store Python) / PyInstaller / Yarn / Gradle caches, NuGet packages unused for 90 days, Visual Studio, JetBrains and Android Studio caches |
 | **Chrome Deep Clean** | Traces of browsing in every Chrome profile (also Beta, Canary and Chromium): caches, history, cookies, open tabs, site storage, ad and network records, crash reports, temp files, the taskbar jump list and Prefetch entries. Also clears the DNS, ARP and NetBIOS caches, and lists downloads from the last 6 hours (never removed). Bookmarks, passwords, extensions and settings are kept. Close Chrome first |
 | **Env Variables** | PATH (and PSModulePath, `*PATH`) entries that are duplicated, blank, missing folders, unreachable drives, or user PATH entries already in the System PATH; variables pointing to missing folders |
 | **Store Apps** | Folders in `C:\Program Files\WindowsApps` that no user has installed: old versions left after updates, removed apps, `Deleted` remnants |
 | **Startup & Services** | Run / RunOnce entries and Startup-folder shortcuts whose program is gone, leftover Task Manager startup settings, scheduled tasks whose program is gone (never Windows' own), services and on-demand drivers whose file is missing |
 | **Shortcuts** | `.lnk` shortcuts on your desktop, the public desktop, and any folders you add in **Settings**, whose target no longer exists. Targets on network, removable or missing drives are not listed |
 | **Old IDE Versions** | Data folders that earlier Android Studio and JetBrains IDE versions left in `%LocalAppData%`. The newest version and installed versions are kept. Local History is a separate group. Settings and plugins are not touched |
-| **Build Output** | `bin` / `obj`, `node_modules`, Gradle, Maven, Cargo and CMake output, and `.vs` folders in the project folders you add in **Settings** |
+| **Build Output** | `bin` / `obj`, `node_modules`, Gradle, Maven, Cargo and CMake output, C++ `Debug` / `Release` / `x64`, `.vs` folders, old Visual Studio files (`.ncb`, `.sdf`, `.aps`, upgrade logs), and Python bytecode, tool caches, virtual environments and PyInstaller work folders in the project folders you add in **Settings** |
 | **Disk Cleanup** | Status only. The same list and sizes Windows Disk Cleanup (`cleanmgr.exe`) shows, read from the handlers registered under `HKLM\...\Explorer\VolumeCaches`. Run as administrator to get the **Clean up system files** list (Windows Update Cleanup, previous installations, upgrade logs, ...). Nothing is deleted here; **Open Disk Cleanup** starts `cleanmgr` for the selected drive |
+| **Python Installs** | List only. Every Python found, with duplicate and unsupported versions marked and how many virtual environments in your project folders use each. Also dead registry entries, user packages with no matching Python, leftovers of failed pip runs, and obsolete packages that break PyInstaller |
 | **Taskbar** | List only. Pinned shortcuts and Store apps, open windows, and tray icons of running programs (Windows 11), with name, type, date and path. Click a column header to sort. The date is when a pinned shortcut was created, a Store app was installed or updated, or a running program was started |
 
 Check **Show All** on the Env Variables, Store Apps, Startup & Services and Shortcuts pages to also list every
@@ -76,13 +77,16 @@ State is saved to `%LocalAppData%\WinCleaner\state.json`:
 
 - Temp files newer than the **Keep temp files newer than** setting (default 24 h) are kept. A file's
   age is based on both its creation and write times. A folder's age is based on its creation time.
+- Folders that single-file PyInstaller programs run from (`_MEI*` in the temp folders) are kept whole while the program is running.
 - **Chrome Deep Clean** checks only caches, temp files and network caches by default. History, cookies, sessions
   and site storage stay unchecked until you choose them. If Chrome is running, you are warned before cleaning.
 - A NuGet package version is offered only when none of its files was created or read in the last 90 days and it came
   from a web source. If Windows doesn't record last access times (`fsutil behavior query disablelastaccess`), none are offered.
 - **Build Output** offers a folder only when the matching project file is next to it, it holds what that tool generates, and
   git tracks nothing in it. Folders changed within the **Keep temp files newer than** time are kept, and so are folders in a
-  repository that git can't read, folders that hold a repository, and `dist` or `out` folders that CMake didn't make.
+  repository that git can't read, folders that hold a repository, and `out` folders that CMake didn't make. `dist` folders and
+  Python environments are never searched. PyInstaller work folders are known by their contents, so they need no project file.
+  C++ folders must hold compiler files and no source files. `Backup` folders, `.user`, `.suo` and `.pdb` files are not listed.
 - Junctions and symbolic links are never followed.
 - Files that are locked or in use are skipped and reported.
 - Changes to environment variables and startup entries are saved to `.reg` backups first. Removed
@@ -105,7 +109,8 @@ src/WinCleaner.Core/            class library (no UI)
   Modules/StoreApps/            StoreAppsModule
   Modules/Startup/              StartupModule (startup entries, scheduled tasks, services, drivers)
   Modules/IdeVersions/          IdeVersionsModule (data of old Android Studio and JetBrains versions)
-  Modules/BuildOutput/          BuildOutputModule (bin, obj, node_modules, build, target, .vs in project folders)
+  Modules/PythonInstalls/       PythonInstallsModule (Python versions and their problems; read-only)
+  Modules/BuildOutput/          BuildOutputModule (bin, obj, node_modules, build, target, .vs, __pycache__, .venv in project folders)
   Modules/Shortcuts/            ShortcutsModule (broken .lnk files)
   Modules/Taskbar/              TaskbarScanner (pins, open windows, tray icons; read-only)
   Modules/DiskCleanup/          DiskCleanupScanner (asks cleanmgr's IEmptyVolumeCache handlers for sizes; never purges)
