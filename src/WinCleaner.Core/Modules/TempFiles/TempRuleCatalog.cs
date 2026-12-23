@@ -139,6 +139,28 @@ public static class TempRuleCatalog
             },
             new FolderRule
             {
+                Id = "app.teams2", Name = "Microsoft Teams cache", Category = Apps,
+                Description = "Cached pages, scripts and graphics of the new Teams app. You stay signed in.",
+                Roots =
+                [
+                    .. WebCaches(@"%LocalAppData%\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\EBWebView\*"),
+                    .. WebCaches(@"%LocalAppData%\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\EBWebView"),
+                ],
+                Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "app.slack", Name = "Slack cache", Category = Apps,
+                Description = "Cached files, scripts and graphics. You stay signed in, and messages are kept.",
+                Roots =
+                [
+                    .. WebCaches(@"%AppData%\Slack"),
+                    .. WebCaches(@"%LocalAppData%\Packages\com.tinyspeck.slackdesktop_*\LocalCache\Roaming\Slack"), // Store version
+                ],
+                Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
                 Id = "app.vscode", Name = "Visual Studio Code cache", Category = Apps,
                 Roots =
                 [
@@ -171,10 +193,44 @@ public static class TempRuleCatalog
                 Id = "dev.yarn", Name = "Yarn cache", Category = Dev,
                 Roots = [@"%LocalAppData%\Yarn\Cache"], Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
             },
+            new FolderRule
+            {
+                Id = "dev.gradle", Name = "Gradle caches", Category = Dev,
+                Description = "Downloaded libraries and build caches. The next build downloads them again and is slow, and it needs a connection.",
+                Roots = [@"%UserProfile%\.gradle\caches", @"%GRADLE_USER_HOME%\caches"], MinAge = TimeSpan.Zero, Risk = RiskLevel.Medium,
+            },
+            new FolderRule
+            {
+                Id = "dev.gradledist", Name = "Gradle versions (wrapper)", Category = Dev,
+                Description = "Gradle versions downloaded by gradlew. A project downloads its version again when you build it.",
+                Roots = [@"%UserProfile%\.gradle\wrapper\dists", @"%GRADLE_USER_HOME%\wrapper\dists"], MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "dev.ide", Name = "JetBrains and Android Studio caches", Category = Dev,
+                Description = "Caches, indexes and logs of every version. Projects are indexed again when you open them. " +
+                              "Local History, settings and plugins are not touched. Close the IDE first.",
+                Roots =
+                [
+                    @"%LocalAppData%\JetBrains\*20??.*\caches", @"%LocalAppData%\JetBrains\*20??.*\index", @"%LocalAppData%\JetBrains\*20??.*\log",
+                    @"%LocalAppData%\Google\AndroidStudio*\caches", @"%LocalAppData%\Google\AndroidStudio*\index", @"%LocalAppData%\Google\AndroidStudio*\log",
+                ],
+                Mode = EntryMode.WholeRoot, MinAge = TimeSpan.Zero, Risk = RiskLevel.Low,
+            },
         };
 
         return rules;
     }
+
+    /// <summary>The cache folders of an app built on Chromium (Electron, WebView2).</summary>
+    private static string[] WebCaches(string folder) =>
+    [
+        .. new[]
+        {
+            "Cache", "Code Cache", "GPUCache", "GPUPersistentCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache",
+            "ShaderCache", "GrShaderCache", @"Service Worker\CacheStorage",
+        }.Select(name => $@"{folder}\{name}"),
+    ];
 
     private static FolderRule Chromium(string id, string name, string userData) => new()
     {

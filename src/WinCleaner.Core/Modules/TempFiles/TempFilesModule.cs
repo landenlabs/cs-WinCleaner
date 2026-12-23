@@ -1,3 +1,5 @@
+using WinCleaner.Core.Util;
+
 namespace WinCleaner.Core.Modules.TempFiles;
 
 public sealed class TempFilesModule : ICleanerModule
@@ -18,6 +20,22 @@ public sealed class TempFilesModule : ICleanerModule
     public bool ReportsSize => true;
 
     public string? AdminNote => "Windows temp files, Prefetch, Windows Update caches and logs";
+
+    public string? GetCleanWarning(IReadOnlyList<CleanupGroup> groups)
+    {
+        bool Selected(string id) => groups.Any(g => g.Id == id && g.Entries.Any(e => e.Included));
+
+        var apps = new List<(string, string)>();
+        if (Selected("dev.ide")) apps.AddRange(RunningApps.Ides);
+        if (Selected("app.slack")) apps.Add(("slack", "Slack"));
+        if (Selected("app.teams2")) apps.Add(("ms-teams", "Microsoft Teams"));
+        var warnings = new List<string>();
+        var running = RunningApps.Find(apps);
+        if (running.Count > 0) warnings.Add($"Close these programs first, or files in use are skipped: {string.Join(", ", running)}.");
+        if ((Selected("dev.gradle") || Selected("dev.gradledist")) && RunningApps.Find([("java", "Java")]).Count > 0)
+            warnings.Add("Java is running and may be a Gradle daemon. Stop builds and run \"gradlew --stop\" first, or the Gradle cache may be left incomplete.");
+        return warnings.Count == 0 ? null : string.Join(Environment.NewLine, warnings);
+    }
 
     public Task<IReadOnlyList<CleanupGroup>> ScanAsync(CleanerContext context, IProgress<string>? progress, CancellationToken ct) =>
         Task.Run<IReadOnlyList<CleanupGroup>>(() =>

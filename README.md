@@ -27,17 +27,18 @@ A purple dot marks pages where some or all items need administrator rights; poin
 
 | Page | What it finds |
 | --- | --- |
-| **Temporary Files** | User and Windows temp, error reports, crash dumps, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / VS Code caches, npm / NuGet / pip / Yarn caches |
+| **Temporary Files** | User and Windows temp, error reports, crash dumps, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / Slack / VS Code caches, npm / NuGet / pip / Yarn / Gradle caches, JetBrains and Android Studio caches |
 | **Chrome Deep Clean** | Traces of browsing in every Chrome profile (also Beta, Canary and Chromium): caches, history, cookies, open tabs, site storage, ad and network records, crash reports, temp files, the taskbar jump list and Prefetch entries. Also clears the DNS, ARP and NetBIOS caches, and lists downloads from the last 6 hours (never removed). Bookmarks, passwords, extensions and settings are kept. Close Chrome first |
 | **Env Variables** | PATH (and PSModulePath, `*PATH`) entries that are duplicated, blank, missing folders, unreachable drives, or user PATH entries already in the System PATH; variables pointing to missing folders |
 | **Store Apps** | Folders in `C:\Program Files\WindowsApps` that no user has installed: old versions left after updates, removed apps, `Deleted` remnants |
-| **Startup & Services** | Run / RunOnce entries and Startup-folder shortcuts whose program is gone, leftover Task Manager startup settings, services and on-demand drivers whose file is missing |
+| **Startup & Services** | Run / RunOnce entries and Startup-folder shortcuts whose program is gone, leftover Task Manager startup settings, scheduled tasks whose program is gone (never Windows' own), services and on-demand drivers whose file is missing |
 | **Shortcuts** | `.lnk` shortcuts on your desktop, the public desktop, and any folders you add in **Settings**, whose target no longer exists. Targets on network, removable or missing drives are not listed |
+| **Old IDE Versions** | Data folders that earlier Android Studio and JetBrains IDE versions left in `%LocalAppData%`. The newest version and installed versions are kept. Local History is a separate group. Settings and plugins are not touched |
 | **Disk Cleanup** | Status only. The same list and sizes Windows Disk Cleanup (`cleanmgr.exe`) shows, read from the handlers registered under `HKLM\...\Explorer\VolumeCaches`. Run as administrator to get the **Clean up system files** list (Windows Update Cleanup, previous installations, upgrade logs, ...). Nothing is deleted here; **Open Disk Cleanup** starts `cleanmgr` for the selected drive |
 | **Taskbar** | List only. Pinned shortcuts and Store apps, open windows, and tray icons of running programs (Windows 11), with name, type, date and path. Click a column header to sort. The date is when a pinned shortcut was created, a Store app was installed or updated, or a running program was started |
 
 Check **Show All** on the Env Variables, Store Apps, Startup & Services and Shortcuts pages to also list every
-variable and Path entry, installed package, startup program, service, driver and shortcut. These lists are for information only.
+variable and Path entry, installed package, startup program, scheduled task, service, driver and shortcut. These lists are for information only.
 
 ## If something goes wrong
 
@@ -56,7 +57,7 @@ dotnet build WinCleaner.slnx -c Release
 ```
 
 The app runs as the normal user. Click **Restart as administrator** for Windows temp files, system
-variables, Store leftovers, all-users startup entries, services, and Chrome's Prefetch entries and the ARP and NetBIOS caches.
+variables, Store leftovers, all-users startup entries, scheduled tasks, services, and Chrome's Prefetch entries and the ARP and NetBIOS caches.
 
 ## How it remembers your cleanups
 
@@ -79,7 +80,7 @@ State is saved to `%LocalAppData%\WinCleaner\state.json`:
 - Junctions and symbolic links are never followed.
 - Files that are locked or in use are skipped and reported.
 - Changes to environment variables and startup entries are saved to `.reg` backups first. Removed
-  startup and broken shortcuts are copied there too. Each service key is exported with `reg export` before
+  startup and broken shortcuts are copied there too. Scheduled tasks are saved as `.xml` files, which Task Scheduler can import. Each service key is exported with `reg export` before
   `sc delete` runs, and a service is not deleted if that export fails. Click **Backups** to open the folder.
 - A Store package folder is offered only when Windows' package lists (all users, all package types,
   provisioned packages) and the AppX registry store all leave it out. If those lists can't be read,
@@ -96,7 +97,8 @@ src/WinCleaner.Core/            class library (no UI)
   Modules/Chrome/               ChromeDeepCleanModule (Chrome traces, DNS / ARP / NetBIOS caches)
   Modules/EnvironmentVars/      EnvironmentModule
   Modules/StoreApps/            StoreAppsModule
-  Modules/Startup/              StartupModule (startup entries, services, drivers)
+  Modules/Startup/              StartupModule (startup entries, scheduled tasks, services, drivers)
+  Modules/IdeVersions/          IdeVersionsModule (data of old Android Studio and JetBrains versions)
   Modules/Shortcuts/            ShortcutsModule (broken .lnk files)
   Modules/Taskbar/              TaskbarScanner (pins, open windows, tray icons; read-only)
   Modules/DiskCleanup/          DiskCleanupScanner (asks cleanmgr's IEmptyVolumeCache handlers for sizes; never purges)

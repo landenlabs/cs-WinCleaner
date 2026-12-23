@@ -4,9 +4,9 @@ using WinCleaner.Core.Util;
 namespace WinCleaner.Core.Modules.Startup;
 
 /// <summary>
-/// Finds startup entries (Run keys, Startup folder shortcuts) and services or drivers
-/// whose program file no longer exists. Registry entries are backed up to .reg files and
-/// shortcuts are copied to the backup folder before they are removed.
+/// Finds startup entries (Run keys, Startup folder shortcuts), scheduled tasks, and services or drivers
+/// whose program file no longer exists. Registry entries are backed up to .reg files, tasks to .xml files,
+/// and shortcuts are copied to the backup folder before they are removed.
 /// </summary>
 public sealed class StartupModule : ICleanerModule
 {
@@ -21,13 +21,13 @@ public sealed class StartupModule : ICleanerModule
 
     public string Title => "Startup & Services";
 
-    public string Description => "Startup programs, Startup folder shortcuts, services and drivers that point to files that no longer exist.";
+    public string Description => "Startup programs, Startup folder shortcuts, scheduled tasks, services and drivers that point to files that no longer exist.";
 
     public bool ReportsSize => false;
 
     public bool SupportsShowAll => true;
 
-    public string? AdminNote => "services, drivers and all-users startup entries";
+    public string? AdminNote => "scheduled tasks, services, drivers and all-users startup entries";
 
     /// <summary>A value in a Run / RunOnce / StartupApproved key.</summary>
     public sealed record RegistryValueTarget(RegistryHive Hive, string KeyPath, string ValueName, string Value);
@@ -62,6 +62,11 @@ public sealed class StartupModule : ICleanerModule
                 "On-demand or disabled drivers whose .sys file is gone. Boot and system drivers are never listed. Review each one first.",
                 RiskLevel.High, defaultChecked: false, admin: true, context);
 
+            var tasks = NewGroup("tasks.missing", "Scheduled tasks with missing programs", "Scheduled tasks",
+                "Tasks whose program no longer exists, usually left by uninstalled software. Windows' own tasks (\\Microsoft) are never listed. " +
+                "Each task is saved to an .xml file first; import that file in Task Scheduler to restore it.",
+                RiskLevel.Medium, defaultChecked: false, admin: true, context);
+
             progress?.Report("Checking startup programs...");
             var allRunNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
@@ -84,15 +89,19 @@ public sealed class StartupModule : ICleanerModule
                     ScanApproved(hive, $@"{ApprovedPath}\{sub}", hive == RegistryHive.CurrentUser ? approved : null, allRunNames);
             }
 
+            progress?.Report("Checking scheduled tasks...");
+            var allTasks = ScanTasks(tasks, ct);
+
             progress?.Report("Checking services and drivers...");
             ScanServices(services, drivers, ct);
 
             // HKLM startup-approved leftovers need admin; put them in the all-users group.
-            var groups = new List<CleanupGroup> { userStartup, machineStartup, approved, services, drivers };
+            var groups = new List<CleanupGroup> { userStartup, machineStartup, approved, tasks, services, drivers };
             if (context.ShowAll)
             {
                 progress?.Report("Listing all startup programs and services...");
                 groups.Add(ListStartup());
+                groups.Add(ListTasks(allTasks));
                 groups.AddRange(ListServices(ct));
             }
             return groups;
@@ -128,6 +137,50 @@ public sealed class StartupModule : ICleanerModule
                 group.AddInfo($"{file.Name}  ({(hive == RegistryHive.CurrentUser ? "Your" : "All-users")} Startup folder)",
                     $"{EnabledText(hive, "StartupFolder", file.Name)}{target ?? file.FullName}", file.FullName);
             }
+        }
+        return group;
+    }
+
+    private static IReadOnlyList<ScheduledTask> ScanTasks(CleanupGroup group, CancellationToken ct)
+    {
+        IReadOnlyList<ScheduledTask> all;
+        try
+        {
+            all = ScheduledTasks.List(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            group.Available = false;
+            group.Notice = "Scan failed: " + ex.Message;
+            return [];
+        }
+        foreach (var task in all)
+        {
+            if (task.Path.StartsWith(@"\Microsoft\", StringComparison.OrdinalIgnoreCase)) continue;
+            var missing = task.MissingPrograms();
+            if (missing.Count == 0) continue;
+            group.Entries.Add(new CleanupEntry
+            {
+                Key = "task|" + task.Path,
+                Display = task.Path,
+                Detail = $"{(task.Enabled ? "On" : "Off")}   Not found: {string.Join(", ", missing)}",
+                FileCount = 1,
+                Tag = task,
+            });
+        }
+        return all;
+    }
+
+    /// <summary>"Show All": every scheduled task that can be read.</summary>
+    private static CleanupGroup ListTasks(IReadOnlyList<ScheduledTask> tasks)
+    {
+        var group = InfoGroup.Create("tasks", "All scheduled tasks", "Scheduled tasks",
+            "Every scheduled task you can read, with its program. More are listed when run as administrator. Turn them on or off in Task Scheduler.");
+        foreach (var task in tasks.OrderBy(t => t.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            group.AddInfo(task.Path,
+                (task.Enabled ? "On: " : "Off: ") + (task.Commands.Count == 0 ? "(Windows component)" : string.Join(", ", task.Commands)),
+                task.Commands.Count == 0 ? null : PathCheck.ExtractExecutable(task.Commands[0]));
         }
         return group;
     }
@@ -401,6 +454,13 @@ public sealed class StartupModule : ICleanerModule
                                     File.Delete(s.Path);
                                     Done(result, entry);
                                 }
+                                break;
+
+                            case ScheduledTask task:
+                                progress?.Report($"Deleting task {task.Path}...");
+                                ScheduledTasks.BackupAndDelete(task,
+                                    SystemInfo.NewBackupFile(context.BackupDirectory, "task-" + Path.GetFileName(task.Path), ".xml"));
+                                Done(result, entry);
                                 break;
 
                             case ServiceTarget svc:

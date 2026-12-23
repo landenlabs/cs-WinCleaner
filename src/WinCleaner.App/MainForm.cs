@@ -4,6 +4,7 @@ using System.Text;
 using WinCleaner.Core;
 using WinCleaner.Core.Modules.Chrome;
 using WinCleaner.Core.Modules.EnvironmentVars;
+using WinCleaner.Core.Modules.IdeVersions;
 using WinCleaner.Core.Modules.Shortcuts;
 using WinCleaner.Core.Modules.Startup;
 using WinCleaner.Core.Modules.StoreApps;
@@ -76,7 +77,7 @@ public sealed class MainForm : Form
             ExplorerWindow.OpenFolder(this, SystemInfo.BackupDirectory))
         {
             Alignment = ToolStripItemAlignment.Right,
-            ToolTipText = "Open the folder with .reg backups of environment, startup and service changes, and removed shortcuts",
+            ToolTipText = "Open the folder with backups of environment, startup, scheduled task and service changes, and removed shortcuts",
         };
         var elevate = new ToolStripButton("Restart as administrator", null, (_, _) => RestartElevated())
         {
@@ -126,6 +127,7 @@ public sealed class MainForm : Form
         ICleanerModule[] modules =
         [
             new TempFilesModule(), new ChromeDeepCleanModule(), new EnvironmentModule(), new StoreAppsModule(), new StartupModule(), new ShortcutsModule(),
+            new IdeVersionsModule(),
         ];
         foreach (var module in modules)
         {
@@ -464,7 +466,7 @@ public sealed class MainForm : Form
             ? "Deleted files do not go to the Recycle Bin."
             : module is ShortcutsModule
                 ? $"A copy of each shortcut is saved in {SystemInfo.BackupDirectory}."
-                : $"A .reg backup of every change is saved in {SystemInfo.BackupDirectory}.");
+                : $"A backup of every change is saved in {SystemInfo.BackupDirectory}.");
 
         var warning = module.GetCleanWarning(groups);
         if (warning is not null) sb.AppendLine().AppendLine(warning);

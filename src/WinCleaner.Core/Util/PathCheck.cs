@@ -70,6 +70,28 @@ public static class PathCheck
         return Exists(s) ? PathStatus.Exists : PathStatus.Missing;
     }
 
+    /// <summary>
+    /// true when the path is missing and its nearest existing folder can be read. A file in a folder we have
+    /// no access to (another user's profile) looks missing too, but that proves nothing.
+    /// </summary>
+    public static bool IsProvablyMissing(string path)
+    {
+        if (Check(path) != PathStatus.Missing) return false;
+        try
+        {
+            var parent = Path.GetDirectoryName(Normalize(path));
+            while (parent is not null && !Directory.Exists(parent)) parent = Path.GetDirectoryName(parent);
+            if (parent is null) return false;
+            using var items = Directory.EnumerateFileSystemEntries(parent).GetEnumerator();
+            items.MoveNext(); // throws when access is denied
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static bool Exists(string s)
     {
         try
