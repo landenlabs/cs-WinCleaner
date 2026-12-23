@@ -62,6 +62,9 @@ public sealed class AppState
 
     public bool ShortcutSubfolders { get; set; } = true;
 
+    /// <summary>Folders to search for build output.</summary>
+    public List<string> ProjectFolders { get; set; } = [];
+
     /// <summary>Ids of the modules whose "Show All" box is checked.</summary>
     public HashSet<string> ShowAllModules { get; set; } = [];
 
@@ -166,6 +169,7 @@ public sealed class AppState
         state.ExcludedEntries = new HashSet<string>(state.ExcludedEntries ?? [], StringComparer.OrdinalIgnoreCase);
         state.Log ??= [];
         state.ShortcutFolders ??= [];
+        state.ProjectFolders ??= [];
         state.ShowAllModules ??= [];
         state.FilePath = path;
         return state;

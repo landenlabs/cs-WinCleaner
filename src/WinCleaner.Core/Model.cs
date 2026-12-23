@@ -131,6 +131,9 @@ public sealed class CleanerContext
 
     public bool ShortcutSubfolders { get; init; } = true;
 
+    /// <summary>Folders to search for build output, from Settings. May hold %VARIABLES%.</summary>
+    public IReadOnlyList<string> ProjectFolders { get; init; } = [];
+
     /// <summary>Folder for backups (environment values, registry exports, shortcuts).</summary>
     public required string BackupDirectory { get; init; }
 }

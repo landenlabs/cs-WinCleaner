@@ -34,6 +34,7 @@ A purple dot marks pages where some or all items need administrator rights; poin
 | **Startup & Services** | Run / RunOnce entries and Startup-folder shortcuts whose program is gone, leftover Task Manager startup settings, scheduled tasks whose program is gone (never Windows' own), services and on-demand drivers whose file is missing |
 | **Shortcuts** | `.lnk` shortcuts on your desktop, the public desktop, and any folders you add in **Settings**, whose target no longer exists. Targets on network, removable or missing drives are not listed |
 | **Old IDE Versions** | Data folders that earlier Android Studio and JetBrains IDE versions left in `%LocalAppData%`. The newest version and installed versions are kept. Local History is a separate group. Settings and plugins are not touched |
+| **Build Output** | `bin` / `obj`, `node_modules`, Gradle, Maven, Cargo and CMake output, and `.vs` folders in the project folders you add in **Settings** |
 | **Disk Cleanup** | Status only. The same list and sizes Windows Disk Cleanup (`cleanmgr.exe`) shows, read from the handlers registered under `HKLM\...\Explorer\VolumeCaches`. Run as administrator to get the **Clean up system files** list (Windows Update Cleanup, previous installations, upgrade logs, ...). Nothing is deleted here; **Open Disk Cleanup** starts `cleanmgr` for the selected drive |
 | **Taskbar** | List only. Pinned shortcuts and Store apps, open windows, and tray icons of running programs (Windows 11), with name, type, date and path. Click a column header to sort. The date is when a pinned shortcut was created, a Store app was installed or updated, or a running program was started |
 
@@ -68,7 +69,7 @@ State is saved to `%LocalAppData%\WinCleaner\state.json`:
   **Recommended** (checked) or **Optional** (unchecked). Empty groups and admin-only groups are listed further down.
 - **Items**: how often each folder, file or entry was cleaned. Items you clean often are listed first.
 - **Exclusions**: if you uncheck an item, it stays unchecked in later scans.
-- **Settings**: the extra folders to check for broken shortcuts, and whether to check subfolders.
+- **Settings**: the extra folders to check for broken shortcuts, whether to check subfolders, and the project folders to check for build output.
 - **Theme**: dark or light. Click the half-black, half-white circle in the toolbar to switch.
 
 ## Safety
@@ -79,6 +80,9 @@ State is saved to `%LocalAppData%\WinCleaner\state.json`:
   and site storage stay unchecked until you choose them. If Chrome is running, you are warned before cleaning.
 - A NuGet package version is offered only when none of its files was created or read in the last 90 days and it came
   from a web source. If Windows doesn't record last access times (`fsutil behavior query disablelastaccess`), none are offered.
+- **Build Output** offers a folder only when the matching project file is next to it, it holds what that tool generates, and
+  git tracks nothing in it. Folders changed within the **Keep temp files newer than** time are kept, and so are folders in a
+  repository that git can't read, folders that hold a repository, and `dist` or `out` folders that CMake didn't make.
 - Junctions and symbolic links are never followed.
 - Files that are locked or in use are skipped and reported.
 - Changes to environment variables and startup entries are saved to `.reg` backups first. Removed
@@ -101,12 +105,13 @@ src/WinCleaner.Core/            class library (no UI)
   Modules/StoreApps/            StoreAppsModule
   Modules/Startup/              StartupModule (startup entries, scheduled tasks, services, drivers)
   Modules/IdeVersions/          IdeVersionsModule (data of old Android Studio and JetBrains versions)
+  Modules/BuildOutput/          BuildOutputModule (bin, obj, node_modules, build, target, .vs in project folders)
   Modules/Shortcuts/            ShortcutsModule (broken .lnk files)
   Modules/Taskbar/              TaskbarScanner (pins, open windows, tray icons; read-only)
   Modules/DiskCleanup/          DiskCleanupScanner (asks cleanmgr's IEmptyVolumeCache handlers for sizes; never purges)
 src/WinCleaner.App/             WinForms UI: MainForm (toolbar, pages), NavTree (left navigation), ModulePanel (sectioned group list + item list),
                                 DiskCleanupPanel (read-only Disk Cleanup status tab), TaskbarPanel (read-only sortable list),
-                                SettingsForm, AboutForm, CrashReporter and CrashDialog (error reports),
+                                SettingsForm, FolderListEditor, AboutForm, CrashReporter and CrashDialog (error reports),
                                 Theme and ThemedListView (dark and light theme),
                                 DiskCleanupHost (runs the Disk Cleanup handlers in a worker process)
 ```

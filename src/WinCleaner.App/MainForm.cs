@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using WinCleaner.Core;
+using WinCleaner.Core.Modules.BuildOutput;
 using WinCleaner.Core.Modules.Chrome;
 using WinCleaner.Core.Modules.EnvironmentVars;
 using WinCleaner.Core.Modules.IdeVersions;
@@ -89,7 +90,7 @@ public sealed class MainForm : Form
         var settings = new ToolStripButton("Settings", null, async (_, _) => await ShowSettingsAsync())
         {
             Alignment = ToolStripItemAlignment.Right,
-            ToolTipText = "Choose folders to check for broken shortcuts",
+            ToolTipText = "Choose folders to check for broken shortcuts and build output",
         };
 
         var about = new ToolStripButton("About", null, (_, _) =>
@@ -127,7 +128,7 @@ public sealed class MainForm : Form
         ICleanerModule[] modules =
         [
             new TempFilesModule(), new ChromeDeepCleanModule(), new EnvironmentModule(), new StoreAppsModule(), new StartupModule(), new ShortcutsModule(),
-            new IdeVersionsModule(),
+            new IdeVersionsModule(), new BuildOutputModule(),
         ];
         foreach (var module in modules)
         {
@@ -244,9 +245,11 @@ public sealed class MainForm : Form
             if (dlg.ShowDialog(this) != DialogResult.OK) return;
         }
         SaveState();
-        var shortcuts = _panels.First(p => p.Module is ShortcutsModule);
-        shortcuts.InvalidateScan();
-        if (CurrentPanel == shortcuts) await ScanAsync(shortcuts);
+        foreach (var panel in _panels.Where(p => p.Module is ShortcutsModule or BuildOutputModule))
+        {
+            panel.InvalidateScan();
+            if (CurrentPanel == panel) await ScanAsync(panel);
+        }
     }
 
     private async Task ScanTaskbarAsync()
@@ -325,6 +328,7 @@ public sealed class MainForm : Form
         BackupDirectory = SystemInfo.BackupDirectory,
         ShortcutFolders = _state.ShortcutFolders,
         ShortcutSubfolders = _state.ShortcutSubfolders,
+        ProjectFolders = _state.ProjectFolders,
     };
 
     private void SetBusy(bool busy, string? text = null)
