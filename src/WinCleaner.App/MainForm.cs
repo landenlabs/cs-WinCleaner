@@ -7,6 +7,7 @@ using WinCleaner.Core.Modules.Chrome;
 using WinCleaner.Core.Modules.EnvironmentVars;
 using WinCleaner.Core.Modules.IdeVersions;
 using WinCleaner.Core.Modules.PythonInstalls;
+using WinCleaner.Core.Modules.RegistryLeftovers;
 using WinCleaner.Core.Modules.Shortcuts;
 using WinCleaner.Core.Modules.Startup;
 using WinCleaner.Core.Modules.StoreApps;
@@ -79,7 +80,7 @@ public sealed class MainForm : Form
             ExplorerWindow.OpenFolder(this, SystemInfo.BackupDirectory))
         {
             Alignment = ToolStripItemAlignment.Right,
-            ToolTipText = "Open the folder with backups of environment, startup, scheduled task and service changes, and removed shortcuts",
+            ToolTipText = "Open the folder with backups of environment, startup, registry, scheduled task and service changes, and removed shortcuts",
         };
         var elevate = new ToolStripButton("Restart as administrator", null, (_, _) => RestartElevated())
         {
@@ -128,7 +129,7 @@ public sealed class MainForm : Form
         // One page per module. Add new modules here.
         ICleanerModule[] modules =
         [
-            new TempFilesModule(), new ChromeDeepCleanModule(), new EnvironmentModule(), new StoreAppsModule(), new StartupModule(), new ShortcutsModule(),
+            new TempFilesModule(), new ChromeDeepCleanModule(), new EnvironmentModule(), new StoreAppsModule(), new StartupModule(), new RegistryLeftoversModule(), new ShortcutsModule(),
             new IdeVersionsModule(), new PythonInstallsModule(), new BuildOutputModule(),
         ];
         foreach (var module in modules)

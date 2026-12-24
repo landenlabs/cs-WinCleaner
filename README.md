@@ -27,11 +27,12 @@ A purple dot marks pages where some or all items need administrator rights; poin
 
 | Page | What it finds |
 | --- | --- |
-| **Temporary Files** | User and Windows temp, error reports, crash dumps, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / Slack / VS Code caches, npm / NuGet / pip (also of Store Python) / PyInstaller / Yarn / Gradle caches, NuGet packages unused for 90 days, Visual Studio, JetBrains and Android Studio caches |
+| **Temporary Files** | User and Windows temp, error reports, crash dumps, blue screen minidumps, live kernel reports, MEMORY.DMP, thumbnail / DirectX / NVIDIA caches, Prefetch, Windows Update and Delivery Optimization caches, old logs, Recycle Bin, Chrome / Edge / Brave / Vivaldi / Firefox caches, Teams / Slack / VS Code caches, npm / NuGet / pip (also of Store Python) / PyInstaller / Yarn / Gradle caches, NuGet packages unused for 90 days, Visual Studio, JetBrains and Android Studio caches |
 | **Chrome Deep Clean** | Traces of browsing in every Chrome profile (also Beta, Canary and Chromium): caches, history, cookies, open tabs, site storage, ad and network records, crash reports, temp files, the taskbar jump list and Prefetch entries. Also clears the DNS, ARP and NetBIOS caches, and lists downloads from the last 6 hours (never removed). Bookmarks, passwords, extensions and settings are kept. Close Chrome first |
 | **Env Variables** | PATH (and PSModulePath, `*PATH`) entries that are duplicated, blank, missing folders, unreachable drives, or user PATH entries already in the System PATH; variables pointing to missing folders |
 | **Store Apps** | Folders in `C:\Program Files\WindowsApps` that no user has installed: old versions left after updates, removed apps, `Deleted` remnants |
 | **Startup & Services** | Run / RunOnce entries and Startup-folder shortcuts whose program is gone, leftover Task Manager startup settings, scheduled tasks whose program is gone (never Windows' own), services and on-demand drivers whose file is missing |
+| **Registry Leftovers** | Registry entries of programs that were deleted without uninstalling: Installed apps entries, App Paths (Win+R names), "Open with" programs, and firewall rules whose program is gone. Nothing is checked by default. This tidies Windows' lists; it doesn't make programs faster |
 | **Shortcuts** | `.lnk` shortcuts on your desktop, the public desktop, and any folders you add in **Settings**, whose target no longer exists. Targets on network, removable or missing drives are not listed |
 | **Old IDE Versions** | Data folders that earlier Android Studio and JetBrains IDE versions left in `%LocalAppData%`. The newest version and installed versions are kept. Local History is a separate group. Settings and plugins are not touched |
 | **Build Output** | `bin` / `obj`, `node_modules`, Gradle, Maven, Cargo and CMake output, C++ `Debug` / `Release` / `x64`, `.vs` folders, old Visual Studio files (`.ncb`, `.sdf`, `.aps`, upgrade logs), and Python bytecode, tool caches, virtual environments and PyInstaller work folders in the project folders you add in **Settings** |
@@ -59,7 +60,7 @@ dotnet build WinCleaner.slnx -c Release
 ```
 
 The app runs as the normal user. Click **Restart as administrator** for Windows temp files, system
-variables, Store leftovers, all-users startup entries, scheduled tasks, services, and Chrome's Prefetch entries and the ARP and NetBIOS caches.
+variables, Store leftovers, all-users startup entries, scheduled tasks, services, all-users registry leftovers, firewall rules, and Chrome's Prefetch entries and the ARP and NetBIOS caches.
 
 ## How it remembers your cleanups
 
@@ -92,6 +93,10 @@ State is saved to `%LocalAppData%\WinCleaner\state.json`:
 - Changes to environment variables and startup entries are saved to `.reg` backups first. Removed
   startup and broken shortcuts are copied there too. Scheduled tasks are saved as `.xml` files, which Task Scheduler can import. Each service key is exported with `reg export` before
   `sc delete` runs, and a service is not deleted if that export fails. Click **Backups** to open the folder.
+- **Registry Leftovers** offers an entry only when its program is missing from a local drive that can be read, and never when it
+  is in the Windows folder. An Installed apps entry is kept if its install folder, icon or other programs next to its uninstaller still exist,
+  or if it was installed with Windows Installer (msiexec). Each key is exported with `reg export` first and is not deleted if that fails.
+  After importing a firewall rule backup, restart Windows to make the rules active again.
 - A Store package folder is offered only when Windows' package lists (all users, all package types,
   provisioned packages) and the AppX registry store all leave it out. If those lists can't be read,
   nothing is offered.
@@ -108,6 +113,7 @@ src/WinCleaner.Core/            class library (no UI)
   Modules/EnvironmentVars/      EnvironmentModule
   Modules/StoreApps/            StoreAppsModule
   Modules/Startup/              StartupModule (startup entries, scheduled tasks, services, drivers)
+  Modules/RegistryLeftovers/    RegistryLeftoversModule (installed apps, App Paths, "Open with", firewall rules)
   Modules/IdeVersions/          IdeVersionsModule (data of old Android Studio and JetBrains versions)
   Modules/PythonInstalls/       PythonInstallsModule (Python versions and their problems; read-only)
   Modules/BuildOutput/          BuildOutputModule (bin, obj, node_modules, build, target, .vs, __pycache__, .venv in project folders)

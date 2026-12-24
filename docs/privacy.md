@@ -4,12 +4,12 @@ title: Privacy Policy
 
 # WinCleaner Privacy Policy
 
-**Effective date:** December 23, 2026
+**Effective date:** December 24, 2026
 **Publisher:** LanDen Labs
 
 WinCleaner is a free Windows desktop utility that finds and removes temporary files, broken
 environment variable entries, leftover Microsoft Store app folders, broken shortcuts, startup
-entries, scheduled tasks and services whose program is gone, data of old IDE versions, and build output
+entries, scheduled tasks, services and other registry entries whose program is gone, data of old IDE versions, and build output
 in your project folders. It also lists the items on your taskbar. This policy explains what the app reads, what leaves your computer, and what
 is stored.
 
@@ -49,6 +49,8 @@ To find what can be cleaned, WinCleaner reads, locally:
 - **Startup entries and services**: the Windows registry `Run` / `RunOnce` keys, Startup-folder
   shortcuts, Task Manager startup settings, and service and driver entries, to check whether the
   program each one points to still exists.
+- **Registry entries of installed programs**: the Installed apps list, App Paths, "Open with" programs and Windows Firewall
+  rules, to check whether the program each one points to still exists.
 - **Scheduled tasks**: the definition of each task you can read, to check whether its program still exists.
 - **Running programs**: whether certain programs, such as a browser or an IDE, are running, to warn you before cleaning.
 - **Shortcuts** on the desktop and in the folders you add in **Settings**, to check whether each
@@ -77,6 +79,8 @@ WinCleaner changes your PC only when you click **Clean selected** and confirm:
 - The **DNS, ARP and NetBIOS caches** are cleared with the Windows tools `ipconfig`, `netsh` and `nbtstat`.
 - **Environment variable** and **startup entry** changes are saved to `.reg` backup files first.
   Removed startup shortcuts are copied to the backup folder.
+- **Registry leftovers** you select are saved to `.reg` files before they are deleted. Firewall rules are removed with
+  Windows PowerShell's `Remove-NetFirewallRule`.
 - **Broken shortcuts** are copied to the backup folder before they are deleted.
 - **Scheduled tasks** are saved to `.xml` files before they are deleted. A task is not deleted if that fails.
 - **Old IDE data**, **NuGet packages** and **build output** you select are deleted directly, with no backup.

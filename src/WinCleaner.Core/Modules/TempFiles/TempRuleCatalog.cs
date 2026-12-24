@@ -47,7 +47,23 @@ public static class TempRuleCatalog
             {
                 Id = "win.crashdumps", Name = "Application crash dumps", Category = System,
                 Description = "Memory dumps written when programs crashed. Only needed to debug those crashes.",
-                Roots = [@"%LocalAppData%\CrashDumps", @"%SystemRoot%\Minidump"], DefaultChecked = true, Risk = RiskLevel.Low,
+                Roots = [@"%LocalAppData%\CrashDumps"], DefaultChecked = true, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "win.minidump", Name = "Blue screen minidumps", Category = System,
+                Description = "Small memory dumps in C:\\Windows\\Minidump, one per blue screen. Only needed to find the cause of those crashes.",
+                Roots = [@"%SystemRoot%\Minidump"], FilePattern = "*.dmp", Recurse = false,
+                DefaultChecked = true, RequiresAdmin = true, Risk = RiskLevel.Low,
+            },
+            new FolderRule
+            {
+                Id = "win.livekernel", Name = "Live kernel reports", Category = System,
+                Description = "Memory dumps in C:\\Windows\\LiveKernelReports from driver and hardware problems that Windows recovered from, "
+                    + "such as graphics driver hangs. Can be several GB.",
+                // Windows keeps a folder per component here. Not recursing lists only the dumps and leaves those folders alone.
+                Roots = [@"%SystemRoot%\LiveKernelReports", @"%SystemRoot%\LiveKernelReports\*"], FilePattern = "*.dmp", Recurse = false,
+                RequiresAdmin = true, Risk = RiskLevel.Low,
             },
             new FolderRule
             {

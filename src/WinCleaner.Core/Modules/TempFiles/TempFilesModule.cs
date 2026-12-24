@@ -19,7 +19,7 @@ public sealed class TempFilesModule : ICleanerModule
 
     public bool ReportsSize => true;
 
-    public string? AdminNote => "Windows temp files, Prefetch, Windows Update caches and logs";
+    public string? AdminNote => "Windows temp files, blue screen and kernel dumps, Prefetch, Windows Update caches and logs";
 
     public string? GetCleanWarning(IReadOnlyList<CleanupGroup> groups)
     {
